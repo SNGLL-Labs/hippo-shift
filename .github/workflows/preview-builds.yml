@@ -1,0 +1,175 @@
+name: preview-builds
+
+env:
+  NODE_OPTIONS: --max-old-space-size=6144
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag for unsigned preview assets
+        required: true
+        default: v0.1.0-unsigned.1
+  push:
+    tags:
+      - "v*-unsigned.*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: preview-builds-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  prepare:
+    needs: verify
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create or reuse draft preview release
+        id: create
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" \
+              --draft \
+              --title "Hippo Shift ${RELEASE_TAG} (unsigned preview)" \
+              --notes "Unsigned preview installers built automatically by GitHub Actions. Expect Windows SmartScreen and macOS Gatekeeper warnings. See the release notes for checksums and known limitations."
+          else
+            gh release create "$RELEASE_TAG" \
+              --draft \
+              --prerelease \
+              --title "Hippo Shift ${RELEASE_TAG} (unsigned preview)" \
+              --notes "Unsigned preview installers built automatically by GitHub Actions. Expect Windows SmartScreen and macOS Gatekeeper warnings. See the release notes for checksums and known limitations."
+          fi
+          release_id=$(gh release view "$RELEASE_TAG" --json databaseId --jq .databaseId)
+          echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: preview-windows
+      - run: pnpm install --frozen-lockfile
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: Hippo Shift ${{ env.RELEASE_TAG }} (unsigned preview)
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          releaseDraft: true
+          includeUpdaterJson: false
+          tauriScript: pnpm tauri
+          args: --config src-tauri/tauri.unsigned.conf.json --bundles nsis,msi
+
+  macos:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: preview-macos-${{ matrix.target }}
+      - run: pnpm install --frozen-lockfile
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: Hippo Shift ${{ env.RELEASE_TAG }} (unsigned preview)
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          releaseDraft: true
+          includeUpdaterJson: false
+          tauriScript: pnpm tauri
+          args: --target ${{ matrix.target }} --config src-tauri/tauri.unsigned.conf.json --bundles dmg
+
+  linux:
+    needs: prepare
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: preview-linux
+      - name: Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            libpipewire-0.3-dev libgbm-dev libegl1-mesa-dev libwayland-dev
+      - run: pnpm install --frozen-lockfile
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: Hippo Shift ${{ env.RELEASE_TAG }} (unsigned preview)
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          releaseDraft: true
+          includeUpdaterJson: false
+          tauriScript: pnpm tauri
+          args: --config src-tauri/tauri.unsigned.conf.json --bundles appimage,deb
+
+  publish:
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify installers before publishing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | tee assets.txt
+          for pattern in '\.exe$' '\.msi$' '\.dmg$' '\.AppImage$' '\.deb$'; do
+            grep -Eiq "$pattern" assets.txt || {
+              echo "missing required installer matching $pattern"
+              exit 1
+            }
+          done
+      - name: Add SHA-256 checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          gh release download "$RELEASE_TAG" --dir dist --clobber
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          gh release upload "$RELEASE_TAG" dist/SHA256SUMS.txt --clobber
+      - name: Publish preview release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$RELEASE_TAG" --draft=false

@@ -45,7 +45,7 @@
                     "updater":  {
                                     "pubkey":  "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFDRjA0RUYxRTMzQjVCOTQKUldTVVd6dmo4VTd3SE4ySStzcWNuTmlqbnNlRlNlS1pBMjJDek1GRE9taWx2WktkMVlmaGl1MTAK",
                                     "endpoints":  [
-                                                      "https://github.com/OWNER/REPO/releases/latest/download/latest.json"
+                                                      "https://github.com/SNGLL-Labs/hippo-shift/releases/latest/download/latest.json"
                                                   ]
                                 }
                 }

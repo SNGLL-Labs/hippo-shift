@@ -22,6 +22,9 @@
 > [!IMPORTANT]
 > Hippo Shift is a **public preview**. The original Laravel project is opened read-only; conversion writes only to a separate Laravel for Rust target or Git worktree. A migration is never marked complete merely because a process exited — the eight-level evidence gate must pass.
 
+> [!TIP]
+> **Unsigned preview installers:** [open the latest preview release](https://github.com/SNGLL-Labs/hippo-shift/releases?q=unsigned&expanded=true) for Windows x64 (`.exe`, `.msi`), macOS Intel/Apple Silicon (`.dmg`) and Linux x64 (`.AppImage`, `.deb`). These builds are not code-signed: Windows may show SmartScreen and macOS may require Gatekeeper approval.
+
 ---
 
 ## Table of contents
