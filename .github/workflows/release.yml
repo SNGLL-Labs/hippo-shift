@@ -16,31 +16,35 @@ jobs:
   # Release automation is opt-in until platform signing material exists.
   # Set repository variable RELEASE_SIGNING_ENABLED=true when it is configured.
   verify:
-    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' }}
+    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' && !contains(github.ref_name, '-unsigned') }}
     uses: ./.github/workflows/ci.yml
 
   prepare:
-    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' }}
+    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' && !contains(github.ref_name, '-unsigned') }}
     needs: verify
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     outputs:
       release_id: ${{ steps.create.outputs.release_id }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout repository
+        uses: actions/checkout@v7
       - name: Create draft release
         id: create
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: |
+          set -euo pipefail
           gh release create "${GITHUB_REF_NAME}" \
+            --repo "$GITHUB_REPOSITORY" \
             --draft \
             --title "Hippo Shift ${GITHUB_REF_NAME}" \
             --notes "Signed release built by GitHub Actions. Updater assets and latest.json are attached by the platform builds."
-          release_id=$(gh release view "${GITHUB_REF_NAME}" --json databaseId --jq .databaseId)
+          release_id=$(gh release view "${GITHUB_REF_NAME}" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
           echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
 
   windows:
-    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' }}
+    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' && !contains(github.ref_name, '-unsigned') }}
     needs: prepare
     uses: ./.github/workflows/build-windows.yml
     with:
@@ -49,7 +53,7 @@ jobs:
     secrets: inherit
 
   macos:
-    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' }}
+    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' && !contains(github.ref_name, '-unsigned') }}
     needs: prepare
     uses: ./.github/workflows/build-macos.yml
     with:
@@ -58,7 +62,7 @@ jobs:
     secrets: inherit
 
   linux:
-    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' }}
+    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' && !contains(github.ref_name, '-unsigned') }}
     needs: prepare
     uses: ./.github/workflows/build-linux.yml
     with:
@@ -67,21 +71,57 @@ jobs:
     secrets: inherit
 
   publish:
-    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' }}
+    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' && !contains(github.ref_name, '-unsigned') }}
     needs: [windows, macos, linux]
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Verify updater manifest exists
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Validate signed release assets
+        shell: bash
         run: |
-          gh release view "${GITHUB_REF_NAME}" --json assets --jq '.assets[].name' | tee assets.txt
-          grep -q 'latest.json' assets.txt
+          set -euo pipefail
+
+          if ! gh release view "${GITHUB_REF_NAME}" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > assets.txt 2> release-error.txt; then
+            echo "::error::Release ${GITHUB_REF_NAME} does not exist or cannot be read."
+            cat release-error.txt
+            exit 1
+          fi
+
+          sort -o assets.txt assets.txt
+          cat assets.txt
+
+          if [ ! -s assets.txt ]; then
+            echo "::error::Release ${GITHUB_REF_NAME} exists but has no attached assets."
+            exit 1
+          fi
+
+          missing=0
+          require_asset() {
+            local label="$1"
+            local pattern="$2"
+            if ! grep -Eiq "$pattern" assets.txt; then
+              echo "::error::Missing $label (pattern: $pattern)"
+              missing=1
+            else
+              echo "found: $label"
+            fi
+          }
+
+          require_asset "updater manifest (latest.json)" '^latest\.json$'
+          require_asset "Windows NSIS installer (.exe)" '\.exe$'
+          require_asset "Windows MSI installer (.msi)" '\.msi$'
+          require_asset "macOS Apple Silicon installer (.dmg, aarch64)" 'aarch64.*\.dmg$'
+          require_asset "macOS Intel installer (.dmg, x64)" 'x64.*\.dmg$'
+          require_asset "Linux AppImage" '\.AppImage$'
+          require_asset "Linux Debian package (.deb)" '\.deb$'
+
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::Release ${GITHUB_REF_NAME} is incomplete; refusing to publish."
+            exit 1
+          fi
       - name: Publish release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "${GITHUB_REF_NAME}" --draft=false
-
-
-
-
+        shell: bash
+        run: gh release edit "${GITHUB_REF_NAME}" --repo "$GITHUB_REPOSITORY" --draft=false

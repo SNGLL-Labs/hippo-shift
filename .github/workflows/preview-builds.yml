@@ -10,7 +10,7 @@ on:
       tag:
         description: Release tag for unsigned preview assets
         required: true
-        default: v0.1.0-unsigned.1
+        default: v0.1.0-unsigned.2
   push:
     tags:
       - "v*-unsigned.*"
@@ -29,35 +29,77 @@ jobs:
   prepare:
     needs: verify
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     outputs:
       release_id: ${{ steps.create.outputs.release_id }}
+      skip: ${{ steps.create.outputs.skip }}
     steps:
-      - uses: actions/checkout@v7
-      - name: Create or reuse draft preview release
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Create or reset draft preview release
         id: create
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: |
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+          set -euo pipefail
+
+          # A release creation can create the tag, which also triggers this
+          # workflow. Avoid a second build for the same tag when the release
+          # already exists. Manual dispatch intentionally bypasses this guard
+          # so a draft can be rebuilt.
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Release $RELEASE_TAG already exists; skipping duplicate tag-triggered build."
+            exit 0
+          fi
+
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            is_draft=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
+            if [ "$is_draft" != "true" ]; then
+              echo "::error::Release $RELEASE_TAG is already published. Use a new preview tag instead of overwriting published assets."
+              exit 1
+            fi
+
             gh release edit "$RELEASE_TAG" \
-              --draft \
-              --title "Hippo Shift ${RELEASE_TAG} (unsigned preview)" \
-              --notes "Unsigned preview installers built automatically by GitHub Actions. Expect Windows SmartScreen and macOS Gatekeeper warnings. See the release notes for checksums and known limitations."
-          else
-            gh release create "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
               --draft \
               --prerelease \
               --title "Hippo Shift ${RELEASE_TAG} (unsigned preview)" \
-              --notes "Unsigned preview installers built automatically by GitHub Actions. Expect Windows SmartScreen and macOS Gatekeeper warnings. See the release notes for checksums and known limitations."
+              --notes "Unsigned preview installers built automatically by GitHub Actions. Expect Windows SmartScreen and macOS Gatekeeper warnings. The release is published only after all platform installers and checksums are present."
+
+            existing_assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+            if [ -n "$existing_assets" ]; then
+              while IFS= read -r asset; do
+                if [ -n "$asset" ]; then
+                  gh release delete-asset "$RELEASE_TAG" "$asset" --repo "$GITHUB_REPOSITORY" --yes
+                fi
+              done <<< "$existing_assets"
+            fi
+          else
+            create_target=()
+            if ! git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
+              create_target+=(--target "$GITHUB_SHA")
+            fi
+
+            gh release create "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              "${create_target[@]}" \
+              --draft \
+              --prerelease \
+              --title "Hippo Shift ${RELEASE_TAG} (unsigned preview)" \
+              --notes "Unsigned preview installers built automatically by GitHub Actions. Expect Windows SmartScreen and macOS Gatekeeper warnings. The release is published only after all platform installers and checksums are present."
           fi
-          release_id=$(gh release view "$RELEASE_TAG" --json databaseId --jq .databaseId)
+
+          release_id=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
           echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
 
   windows:
     needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout repository
+        uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -83,13 +125,15 @@ jobs:
 
   macos:
     needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
         target: [aarch64-apple-darwin, x86_64-apple-darwin]
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout repository
+        uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -117,9 +161,13 @@ jobs:
 
   linux:
     needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    # Ubuntu 22.04 ships PipeWire headers that are too old for xcap/libspa 0.10.
+    # Pin 24.04 so the Linux bundle compiles against the required PipeWire API.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout repository
+        uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -150,30 +198,72 @@ jobs:
           args: --config src-tauri/tauri.unsigned.conf.json --bundles appimage,deb
 
   publish:
-    needs: [windows, macos, linux]
+    needs: [prepare, windows, macos, linux]
+    if: needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v7
-      - name: Verify installers before publishing
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Validate real release assets
+        shell: bash
         run: |
-          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | tee assets.txt
-          for pattern in '\.exe$' '\.msi$' '\.dmg$' '\.AppImage$' '\.deb$'; do
-            grep -Eiq "$pattern" assets.txt || {
-              echo "missing required installer matching $pattern"
-              exit 1
-            }
-          done
+          set -euo pipefail
+
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > assets.txt 2> release-error.txt; then
+            echo "::error::Release $RELEASE_TAG does not exist or cannot be read."
+            cat release-error.txt
+            exit 1
+          fi
+
+          sort -o assets.txt assets.txt
+          cat assets.txt
+
+          if [ ! -s assets.txt ]; then
+            echo "::error::Release $RELEASE_TAG exists but has no attached assets."
+            exit 1
+          fi
+
+          missing=0
+          require_asset() {
+            local label="$1"
+            local pattern="$2"
+            if ! grep -Eiq "$pattern" assets.txt; then
+              echo "::error::Missing $label (pattern: $pattern)"
+              missing=1
+            else
+              echo "found: $label"
+            fi
+          }
+
+          require_asset "Windows NSIS installer (.exe)" '\.exe$'
+          require_asset "Windows MSI installer (.msi)" '\.msi$'
+          require_asset "macOS Apple Silicon installer (.dmg, aarch64)" 'aarch64.*\.dmg$'
+          require_asset "macOS Intel installer (.dmg, x64)" 'x64.*\.dmg$'
+          require_asset "Linux AppImage" '\.AppImage$'
+          require_asset "Linux Debian package (.deb)" '\.deb$'
+
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::Release $RELEASE_TAG is incomplete; refusing to publish."
+            exit 1
+          fi
+
+          echo "All required installer formats are present."
       - name: Add SHA-256 checksums
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p dist
-          gh release download "$RELEASE_TAG" --dir dist --clobber
-          (cd dist && sha256sum * > SHA256SUMS.txt)
-          gh release upload "$RELEASE_TAG" dist/SHA256SUMS.txt --clobber
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir dist --clobber
+          (
+            cd dist
+            find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 \
+              | sort -z \
+              | xargs -0 -r sha256sum > SHA256SUMS.txt
+          )
+          test -s dist/SHA256SUMS.txt
+          gh release upload "$RELEASE_TAG" dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
       - name: Publish preview release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "$RELEASE_TAG" --draft=false
+        shell: bash
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
