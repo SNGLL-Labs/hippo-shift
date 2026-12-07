@@ -1,4 +1,4 @@
-name: build-windows
+﻿name: build-windows
 on:
   workflow_call:
     inputs:
@@ -19,11 +19,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 9
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -40,3 +38,4 @@ jobs:
           releaseDraft: true
           includeUpdaterJson: true
           tauriScript: pnpm tauri
+

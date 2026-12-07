@@ -1,4 +1,4 @@
-name: release
+﻿name: release
 on:
   push:
     tags:
@@ -9,10 +9,14 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  # Release automation is opt-in until platform signing material exists.
+  # Set repository variable RELEASE_SIGNING_ENABLED=true when it is configured.
   verify:
+    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' }}
     uses: ./.github/workflows/ci.yml
 
   prepare:
+    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' }}
     needs: verify
     runs-on: ubuntu-latest
     outputs:
@@ -32,6 +36,7 @@ jobs:
           echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
 
   windows:
+    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' }}
     needs: prepare
     uses: ./.github/workflows/build-windows.yml
     with:
@@ -40,6 +45,7 @@ jobs:
     secrets: inherit
 
   macos:
+    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' }}
     needs: prepare
     uses: ./.github/workflows/build-macos.yml
     with:
@@ -48,6 +54,7 @@ jobs:
     secrets: inherit
 
   linux:
+    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' }}
     needs: prepare
     uses: ./.github/workflows/build-linux.yml
     with:
@@ -56,6 +63,7 @@ jobs:
     secrets: inherit
 
   publish:
+    if: ${{ vars.RELEASE_SIGNING_ENABLED == 'true' }}
     needs: [windows, macos, linux]
     runs-on: ubuntu-latest
     steps:
@@ -69,3 +77,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "${GITHUB_REF_NAME}" --draft=false
+
+
