@@ -8,6 +8,7 @@
 
 **A local-first desktop studio for understanding, modernizing and migrating Laravel applications — including a verified path to Laravel for Rust.**
 
+[![CI](https://github.com/SNGLL-Labs/hippo-shift/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SNGLL-Labs/hippo-shift/actions/workflows/ci.yml)
 [![Public preview](https://img.shields.io/badge/status-public%20preview-1f6feb?style=flat-square)](#project-status)
 [![Rust](https://img.shields.io/badge/Rust-edition%202024-b7410e?style=flat-square&logo=rust)](#tech-stack)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB?style=flat-square&logo=tauri)](#tech-stack)
@@ -489,7 +490,7 @@ Current local verification:
 | ESLint | pass |
 | Debug Tauri build | pass |
 
-The GitHub Actions workflows are present. They have not yet run on GitHub from the development machine, so treat external CI status separately from the local verification above.
+CI is green on Windows, Ubuntu and macOS through GitHub Actions using Rust stable, Node 24 and the pnpm version pinned by `packageManager`. The local verification above matches the CI jobs.
 
 ---
 
@@ -508,7 +509,8 @@ The GitHub Actions workflows are present. They have not yet run on GitHub from t
 | Skills + MCP | Delivered |
 | Reports | Delivered, including native PDF |
 | Plugins | Manifest contract validated; execution not enabled |
-| Signed installers / CI | Pending external credentials |
+| CI | Passing on Windows, Ubuntu and macOS |
+| Signed installers | Pending external signing credentials |
 | macOS/Linux release verification | Pending hardware/CI |
 
 This is a public preview, not a claim of production readiness for every platform.
@@ -562,7 +564,7 @@ docs                      integration, security and screenshot guides
 ### Next
 
 - [ ] Real model keys, Kilo authentication, Claude/Codex ACP bridges
-- [ ] Signed Windows/macOS/Linux installers and real CI runs
+- [ ] Signed Windows/macOS/Linux installers
 - [ ] Deeper semantic converter bodies and payloads
 - [ ] Flutter payload contract tests
 - [ ] Plugin execution host with sandboxing and approvals
@@ -579,7 +581,7 @@ docs                      integration, security and screenshot guides
 - Level 6 is a high-signal static scan, not an audit.
 - Plugin code is not executed.
 - Kilo, Claude Code and Codex still need real authenticated verification.
-- Signed installers and CI have not been produced from this workspace.
+- Signed installers have not been produced from this workspace; CI is green.
 - macOS and Linux release behaviour has not been tested on the Windows development machine.
 - Some long-form UI prose and backend error messages may remain English even in Spanish mode.
 
