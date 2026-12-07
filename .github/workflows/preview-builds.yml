@@ -78,7 +78,7 @@ jobs:
           releaseDraft: true
           includeUpdaterJson: false
           tauriScript: pnpm tauri
-          args: --config src-tauri/tauri.unsigned.conf.json --bundles nsis,msi
+          args: --config apps/desktop/src-tauri/tauri.unsigned.conf.json --bundles nsis,msi
 
   macos:
     needs: prepare
@@ -111,7 +111,7 @@ jobs:
           releaseDraft: true
           includeUpdaterJson: false
           tauriScript: pnpm tauri
-          args: --target ${{ matrix.target }} --config src-tauri/tauri.unsigned.conf.json --bundles dmg
+          args: --target ${{ matrix.target }} --config apps/desktop/src-tauri/tauri.unsigned.conf.json --bundles dmg
 
   linux:
     needs: prepare
@@ -144,7 +144,7 @@ jobs:
           releaseDraft: true
           includeUpdaterJson: false
           tauriScript: pnpm tauri
-          args: --config src-tauri/tauri.unsigned.conf.json --bundles appimage,deb
+          args: --config apps/desktop/src-tauri/tauri.unsigned.conf.json --bundles appimage,deb
 
   publish:
     needs: [windows, macos, linux]
