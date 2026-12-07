@@ -1,5 +1,11 @@
 ﻿# Changelog
 
+## Unreleased
+
+### Changed
+
+- Relicensed future versions under MIT OR Apache-2.0. The v0.1.0 tag remains MIT.
+
 ## v0.1.0 — Public Preview
 
 First public preview of Hippo Shift, a Laravel manager and migrator built around evidence instead of optimistic claims.
@@ -39,3 +45,4 @@ First public preview of Hippo Shift, a Laravel manager and migrator built around
 - Kilo, Claude Code and Codex authenticated ACP sessions.
 - macOS and Linux release installers.
 - Plugin execution.
+

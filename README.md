@@ -13,7 +13,7 @@
 [![Rust](https://img.shields.io/badge/Rust-edition%202024-b7410e?style=flat-square&logo=rust)](#tech-stack)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB?style=flat-square&logo=tauri)](#tech-stack)
 [![Tests](https://img.shields.io/badge/tests-185%20Rust%20%C2%B7%209%20frontend-2ea043?style=flat-square)](#quality-gates)
-[![License](https://img.shields.io/github/license/SNGLL-Labs/hippo-shift?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square)](#license)
 
 [Why Hippo Shift](#why-hippo-shift) · [Screenshots](#screenshots) · [Features](#capabilities) · [Architecture](#architecture) · [Getting started](#getting-started) · [Roadmap](#roadmap)
 
@@ -597,9 +597,10 @@ For security issues use [SECURITY.md](SECURITY.md), not a public issue.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Dual-licensed under the [MIT License](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), at your option.
 
 <div align="center">
 <sub>Built by SNGLL Labs. Laravel manager and migrator to Rust, all in one.</sub>
 </div>
+
 
