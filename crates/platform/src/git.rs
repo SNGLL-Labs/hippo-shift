@@ -178,6 +178,22 @@ mod tests {
         git.exec_checked(&repo, vec!["init".into()])
             .await
             .expect("init");
+        git.exec_checked(
+            &repo,
+            vec!["config".into(), "user.name".into(), "Hippo Shift CI".into()],
+        )
+        .await
+        .expect("git user name");
+        git.exec_checked(
+            &repo,
+            vec![
+                "config".into(),
+                "user.email".into(),
+                "ci@hipposhift.local".into(),
+            ],
+        )
+        .await
+        .expect("git user email");
         std::fs::write(repo.join("README.md"), "# demo").expect("write");
         git.commit_all(&repo, "initial").await.expect("commit");
         assert!(git.is_repo(&repo).await);
