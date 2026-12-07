@@ -18,6 +18,7 @@ pub fn write_config(data_dir: &Path, port: u16, admin_port: u16) -> Result<PathB
 
 pub fn process_spec(binary: &Path, config: &Path, data_dir: &Path, log: PathBuf) -> ProcessSpec {
     let home = data_dir.to_string_lossy().to_string();
+    #[allow(unused_mut)]
     let mut env = vec![
         ("XDG_CONFIG_HOME".to_string(), home.clone()),
         ("XDG_DATA_HOME".to_string(), home.clone()),
