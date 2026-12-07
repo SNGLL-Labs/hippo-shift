@@ -4,7 +4,7 @@
 
 # Hippo Shift
 
-### Laravel manager and migrator, all in one.
+### Laravel manager and migrator to Rust, all in one.
 
 **A local-first desktop studio for understanding, modernizing and migrating Laravel applications — including a verified path to Laravel for Rust.**
 
@@ -600,5 +600,6 @@ For security issues use [SECURITY.md](SECURITY.md), not a public issue.
 MIT. See [LICENSE](LICENSE).
 
 <div align="center">
-<sub>Built by SNGLL Labs. Laravel manager and migrator, all in one.</sub>
+<sub>Built by SNGLL Labs. Laravel manager and migrator to Rust, all in one.</sub>
 </div>
+
