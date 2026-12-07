@@ -1,0 +1,151 @@
+import { useQuery } from "@tanstack/react-query";
+import { ArrowRight, FolderPlus } from "lucide-react";
+import { Link } from "react-router-dom";
+
+import { PageHeader } from "../components/layout";
+import { Badge, Button, Card, Empty, ErrorBox, Stat, Table, Td } from "../components/ui";
+import { formatCost, formatDate, statusTone, titleCase } from "../lib/format";
+import { api } from "../lib/ipc";
+
+export default function Dashboard() {
+  const summary = useQuery({ queryKey: ["dashboard"], queryFn: api.dashboard });
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const runs = useQuery({
+    queryKey: ["runs", "recent"],
+    queryFn: () => api.runsList(undefined, 8),
+  });
+
+  const projectName = (id: string) =>
+    projects.data?.find((project) => project.id === id)?.name ?? id.slice(0, 8);
+
+  const data = summary.data;
+
+  return (
+    <>
+      <PageHeader
+        title="Dashboard"
+        description="Real state of every registered project, run, provider and agent. Nothing here is simulated."
+        actions={
+          <Link to="/projects">
+            <Button>
+              <FolderPlus className="h-4 w-4" /> New project
+            </Button>
+          </Link>
+        }
+      />
+
+      {summary.error ? <ErrorBox error={summary.error} /> : null}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Projects" value={data?.projects ?? 0} hint="registered and scanned" />
+        <Stat
+          label="Active migrations"
+          value={(data?.runs_running ?? 0) + (data?.runs_paused ?? 0)}
+          hint={`${data?.runs_running ?? 0} running · ${data?.runs_paused ?? 0} paused`}
+          tone="warn"
+        />
+        <Stat
+          label="Completed"
+          value={data?.runs_completed ?? 0}
+          hint="with validation evidence"
+          tone="ok"
+        />
+        <Stat
+          label="Failed"
+          value={data?.runs_failed ?? 0}
+          hint="never hidden"
+          tone={data && data.runs_failed > 0 ? "bad" : undefined}
+        />
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat
+          label="Providers configured"
+          value={data?.configured_providers ?? 0}
+          hint="keys live in the OS keychain"
+        />
+        <Stat
+          label="Agents over ACP"
+          value={data?.healthy_agents ?? 0}
+          hint="handshake verified"
+        />
+        <Stat
+          label="Tokens"
+          value={((data?.tokens_in ?? 0) + (data?.tokens_out ?? 0)).toLocaleString()}
+          hint={`${data?.tokens_in ?? 0} in · ${data?.tokens_out ?? 0} out`}
+        />
+        <Stat
+          label="AI cost"
+          value={formatCost(data?.estimated_cost_usd ?? 0)}
+          hint="recorded per call"
+        />
+      </div>
+
+      <div className="mt-5 grid gap-4 xl:grid-cols-[1.4fr_1fr]">
+        <Card
+          title="Recent runs"
+          subtitle="Analysis, upgrade and migration activity"
+          actions={
+            <Link to="/history" className="text-xs text-[var(--accent)] hover:underline">
+              Full history <ArrowRight className="inline h-3 w-3" />
+            </Link>
+          }
+        >
+          {runs.error ? <ErrorBox error={runs.error} /> : null}
+          {runs.data && runs.data.length === 0 ? (
+            <Empty
+              title="No runs yet"
+              hint="Add a Laravel project and run the analysis to create the first run."
+            />
+          ) : (
+            <Table head={["Project", "Kind", "State", "Started"]} empty={runs.data?.length === 0}>
+              {(runs.data ?? []).map((run) => (
+                <tr key={run.id}>
+                  <Td>{projectName(run.project_id)}</Td>
+                  <Td>{titleCase(run.kind)}</Td>
+                  <Td>
+                    <Badge tone={statusTone(run.state)}>{titleCase(run.state)}</Badge>
+                  </Td>
+                  <Td className="text-[var(--muted)]">{formatDate(run.created_at)}</Td>
+                </tr>
+              ))}
+            </Table>
+          )}
+        </Card>
+
+        <div className="space-y-4">
+          <Card title="Last analysis" subtitle="Static + structural, read-only">
+            <p className="text-2xl font-semibold">
+              {formatDate(data?.last_analysis_at ?? null)}
+            </p>
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              Last activity {formatDate(data?.last_activity_at ?? null)}
+            </p>
+          </Card>
+
+          <Card title="Registered projects" subtitle="Click a project to analyse it">
+            {projects.data && projects.data.length === 0 ? (
+              <Empty title="No projects" hint="Add your first Laravel project to begin." />
+            ) : (
+              <ul className="space-y-2">
+                {(projects.data ?? []).slice(0, 5).map((project) => (
+                  <li key={project.id}>
+                    <Link
+                      to="/projects"
+                      className="flex items-center justify-between rounded-md border border-[var(--edge)] px-3 py-2 text-sm hover:border-[var(--accent)]"
+                    >
+                      <span className="truncate">{project.name}</span>
+                      <Badge tone={project.is_git ? "ok" : "warn"}>
+                        {project.laravel_version ?? "unknown"}
+                      </Badge>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}

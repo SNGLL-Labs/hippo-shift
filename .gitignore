@@ -1,0 +1,23 @@
+target/
+node_modules/
+dist/
+.vite/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite3
+*.db
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/target/
+coverage/
+report.html
+test-results/
+.kilo/
+
+# Tauri target-specific sidecar copies
+apps/desktop/src-tauri/binaries/

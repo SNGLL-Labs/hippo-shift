@@ -1,0 +1,32 @@
+[package]
+name = "forge-local"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Local development environments for HippoShift"
+
+[dependencies]
+forge-core.workspace = true
+forge-github.workspace = true
+forge-platform.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tokio.workspace = true
+zip.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[bin]]
+name = "sleepy"
+path = "src/bin/sleepy.rs"

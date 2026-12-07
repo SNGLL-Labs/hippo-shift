@@ -1,0 +1,11 @@
+﻿[package]
+name = "forge-updates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Update versioning and release decisions for HippoShift"
+
+[dependencies]
+semver.workspace = true
+serde.workspace = true

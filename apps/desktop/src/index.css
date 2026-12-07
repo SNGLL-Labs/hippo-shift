@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #0b0f17;
+  --surface: #111827;
+  --panel: #161d2b;
+  --edge: #26303f;
+  --ink: #e6edf7;
+  --muted: #93a1b5;
+  --accent: #8b5cf6;
+  --brand: #031b6b;
+  --brand-hover: #062a94;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --info: #60a5fa;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #f7f8fb;
+  --surface: #ffffff;
+  --panel: #f1f3f8;
+  --edge: #d8dee9;
+  --ink: #111827;
+  --muted: #55607a;
+  --accent: #6d28d9;
+  --brand: #031b6b;
+  --brand-hover: #062a94;
+  --ok: #047857;
+  --warn: #b45309;
+  --bad: #b91c1c;
+  --info: #1d4ed8;
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+.thin-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: var(--edge);
+  border-radius: 999px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}

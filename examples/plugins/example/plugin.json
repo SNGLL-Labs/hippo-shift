@@ -1,0 +1,13 @@
+{
+  "id": "example.markdown",
+  "name": "Example Markdown reporter",
+  "version": "1.0.0",
+  "description": "Reference manifest for the Hippo Shift plugin contract. It does not execute code.",
+  "kind": "reporter",
+  "capabilities": [
+    "report.markdown"
+  ],
+  "permissions": [
+    "read_project"
+  ]
+}

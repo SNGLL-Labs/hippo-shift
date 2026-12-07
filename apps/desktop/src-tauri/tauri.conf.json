@@ -1,0 +1,52 @@
+{
+    "$schema":  "https://schema.tauri.app/config/2",
+    "productName":  "Hippo Shift",
+    "version":  "0.1.0",
+    "identifier":  "ai.hipposhift.desktop",
+    "build":  {
+                  "beforeDevCommand":  "pnpm dev",
+                  "devUrl":  "http://localhost:1420",
+                  "beforeBuildCommand":  "pnpm build && node ../../scripts/prepare-sidecar.mjs",
+                  "frontendDist":  "../dist"
+              },
+    "app":  {
+                "windows":  [
+                                {
+                                    "label":  "main",
+                                    "title":  "Hippo Shift — Laravel Rust Studio",
+                                    "width":  1440,
+                                    "height":  900,
+                                    "minWidth":  1024,
+                                    "minHeight":  700,
+                                    "resizable":  true,
+                                    "center":  true
+                                }
+                            ],
+                "security":  {
+                                 "csp":  "default-src \u0027self\u0027; img-src \u0027self\u0027 data: blob:; style-src \u0027self\u0027 \u0027unsafe-inline\u0027; font-src \u0027self\u0027 data:; script-src \u0027self\u0027 \u0027unsafe-eval\u0027; worker-src \u0027self\u0027 blob:; connect-src \u0027self\u0027 ipc: http://ipc.localhost"
+                             }
+            },
+    "bundle":  {
+                   "active":  true,
+                   "targets":  "all",
+                   "icon":  [
+                                "icons/32x32.png",
+                                "icons/128x128.png",
+                                "icons/128x128@2x.png",
+                                "icons/icon.icns",
+                                "icons/icon.ico"
+                            ],
+                   "createUpdaterArtifacts":  true,
+                   "externalBin":  [
+                                       "binaries/hipposhift-mcp"
+                                   ]
+               },
+    "plugins":  {
+                    "updater":  {
+                                    "pubkey":  "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFDRjA0RUYxRTMzQjVCOTQKUldTVVd6dmo4VTd3SE4ySStzcWNuTmlqbnNlRlNlS1pBMjJDek1GRE9taWx2WktkMVlmaGl1MTAK",
+                                    "endpoints":  [
+                                                      "https://github.com/OWNER/REPO/releases/latest/download/latest.json"
+                                                  ]
+                                }
+                }
+}

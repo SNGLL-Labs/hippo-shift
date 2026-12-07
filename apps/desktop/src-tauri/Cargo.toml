@@ -1,0 +1,66 @@
+[package]
+name = "laravel-forge-ai"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "AI-assisted Laravel PHP to Laravel for Rust migration studio"
+
+[lib]
+name = "laravel_forge_ai_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+forge-core.workspace = true
+base64.workspace = true
+forge-storage.workspace = true
+forge-platform.workspace = true
+forge-toolchain.workspace = true
+forge-ai.workspace = true
+forge-agents.workspace = true
+forge-git.workspace = true
+forge-github.workspace = true
+forge-local.workspace = true
+forge-updates.workspace = true
+forge-laravel.workspace = true
+forge-migration.workspace = true
+forge-validation.workspace = true
+forge-flutter.workspace = true
+forge-plugins.workspace = true
+forge-reporting.workspace = true
+forge-skills.workspace = true
+forge-mcp.workspace = true
+hex.workspace = true
+rand.workspace = true
+xcap.workspace = true
+image.workspace = true
+tempfile.workspace = true
+reqwest.workspace = true
+
+keyring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-log = "2"
+tauri-plugin-opener = "2"
+tokio.workspace = true
+tracing.workspace = true
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+
+[features]
+default = []
+custom-protocol = ["tauri/custom-protocol"]
+
+
+
+
+
