@@ -1,4 +1,8 @@
 ﻿name: build-windows
+
+env:
+  NODE_OPTIONS: --max-old-space-size=6144
+
 on:
   workflow_call:
     inputs:
@@ -17,11 +21,11 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -38,4 +42,6 @@ jobs:
           releaseDraft: true
           includeUpdaterJson: true
           tauriScript: pnpm tauri
+
+
 
