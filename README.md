@@ -1,4 +1,4 @@
-Ôªø<div align="center">
+<div align="center">
 
 <img src="docs/screenshots/logo.png" width="112" alt="Hippo Shift logo" />
 
@@ -6,7 +6,7 @@
 
 ### Laravel manager and migrator to Rust, all in one.
 
-**A local-first desktop studio for understanding, modernizing and migrating Laravel applications ‚Äî including a verified path to Laravel for Rust.**
+**A local-first desktop studio for understanding, modernizing and migrating Laravel applications ó including a verified path to Laravel for Rust.**
 
 [![CI](https://github.com/SNGLL-Labs/hippo-shift/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SNGLL-Labs/hippo-shift/actions/workflows/ci.yml)
 [![Public preview](https://img.shields.io/badge/status-public%20preview-1f6feb?style=flat-square)](#project-status)
@@ -15,12 +15,12 @@
 [![Tests](https://img.shields.io/badge/tests-185%20Rust%20%C2%B7%209%20frontend-2ea043?style=flat-square)](#quality-gates)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square)](#license)
 
-[Why Hippo Shift](#why-hippo-shift) ¬∑ [Screenshots](#screenshots) ¬∑ [Features](#capabilities) ¬∑ [Architecture](#architecture) ¬∑ [Getting started](#getting-started) ¬∑ [Roadmap](#roadmap)
+[Why Hippo Shift](#why-hippo-shift) ∑ [Screenshots](#screenshots) ∑ [Features](#capabilities) ∑ [Architecture](#architecture) ∑ [Getting started](#getting-started) ∑ [Roadmap](#roadmap)
 
 </div>
 
 > [!IMPORTANT]
-> Hippo Shift is a **public preview**. The original Laravel project is opened read-only; conversion writes only to a separate Laravel for Rust target or Git worktree. A migration is never marked complete merely because a process exited ‚Äî the eight-level evidence gate must pass.
+> Hippo Shift is a **public preview**. The original Laravel project is opened read-only; conversion writes only to a separate Laravel for Rust target or Git worktree. A migration is never marked complete merely because a process exited ó the eight-level evidence gate must pass.
 
 > [!TIP]
 > **Unsigned preview installers:** [open the latest preview release](https://github.com/SNGLL-Labs/hippo-shift/releases?q=unsigned&expanded=true) for Windows x64 (`.exe`, `.msi`), macOS Intel/Apple Silicon (`.dmg`) and Linux x64 (`.AppImage`, `.deb`). These builds are not code-signed: Windows may show SmartScreen and macOS may require Gatekeeper approval.
@@ -45,6 +45,8 @@
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
 - [First migration](#first-migration)
+- [Commands](#commands)
+- [Release integrity and verification](#release-integrity-and-verification)
 - [Quality gates](#quality-gates)
 - [Project status](#project-status)
 - [Repository layout](#repository-layout)
@@ -70,7 +72,7 @@ Laravel teams accumulate years of routes, models, jobs, policies, providers and 
 
 Hippo Shift turns those questions into first-class, inspectable surfaces.
 
-It is **not** a code generator that claims success. It is a control plane that gathers evidence, records approvals and shows the difference between ‚Äúcompiled‚Äù and ‚Äúmigrated‚Äù.
+It is **not** a code generator that claims success. It is a control plane that gathers evidence, records approvals and shows the difference between ìcompiledî and ìmigratedî.
 
 ### Design principles
 
@@ -103,7 +105,7 @@ It is **not** a code generator that claims success. It is a control plane that g
 <tr>
 <td width="50%">
 <img src="docs/screenshots/planner.png" alt="Migration planner" />
-<p align="center"><strong>Migration Planner</strong><br/><sub>PHP ‚Üí Rust plan with weighted phases and a separate Laravel Upgrade tab.</sub></p>
+<p align="center"><strong>Migration Planner</strong><br/><sub>PHP ? Rust plan with weighted phases and a separate Laravel Upgrade tab.</sub></p>
 </td>
 <td width="50%">
 <img src="docs/screenshots/workspace.png" alt="Migration workspace" />
@@ -158,7 +160,7 @@ See [docs/screenshots/README.md](docs/screenshots/README.md) for capture rules.
 - Routes, controllers, models, form requests and migrations.
 - Events, listeners, jobs, middleware, services, notifications, policies and resources.
 - Dependency graph, cycles and unsupported capabilities.
-- Tree hash so the source can be compared before and after ‚Äî it should never change.
+- Tree hash so the source can be compared before and after ó it should never change.
 
 ### Plan deliberately
 
@@ -460,11 +462,123 @@ Production installer signing requires your own platform credentials. A debug NSI
 3. **Generate and approve** a Migration Planner plan.
 4. **Create a Laravel for Rust target** with the pinned scaffold.
 5. **Convert** one controller and its related surface into that target.
-6. **Validate** levels 1‚Äì8 in the Testing & Validation screen.
+6. **Validate** levels 1ñ8 in the Testing & Validation screen.
 7. **Review the diff** and use checkpoint revert if the conversion is wrong.
 8. **Export** a report and keep the evidence with the release.
 
 The original PHP folder does not change.
+
+---
+
+## Commands
+
+Moving to Laravel Rust: `php artisan` becomes `laravel`.
+
+The commands you type every day keep their names. In a Laravel Rust 0.2 app, the `laravel` CLI runs them; where the CLI is not installed, use `cargo run --` with the same command.
+
+| PHP / Laravel | Laravel Rust 0.2 |
+|---|---|
+| `php artisan dev` | `laravel dev` |
+| `php artisan serve` | `laravel serve` |
+| `php artisan migrate` | `laravel migrate` |
+| `php artisan migrate:fresh --seed` | `laravel migrate:fresh --seed` |
+| `php artisan migrate:status` | `laravel migrate:status` |
+| `php artisan make:migration` | `laravel make:migration` |
+| `php artisan route:list` | `laravel route:list` |
+| `php artisan queue:work` | `laravel queue:work` |
+| `php artisan schedule:work` | `laravel schedule:work` |
+| `php artisan db:seed` | `laravel db:seed` |
+| `php artisan cache:clear` | `laravel cache:clear` |
+| `php artisan key:generate` | `laravel key:generate` |
+| `php artisan test` | `cargo test` |
+
+The gaps tell you how the framework thinks: there is no `migrate:rollback`, because migrations only run forward.
+
+---
+
+## Release integrity and verification
+
+Hippo Shift releases include a signed integrity manifest so you can check that the files you downloaded are the files produced by the authorized GitHub Actions workflow.
+
+### What is published
+
+New preview and signed releases built by the updated workflow are published with:
+
+- The platform installers (`.exe`, `.msi`, `.dmg`, `.AppImage`, `.deb`, and `.rpm` when generated).
+- `SHA256SUMS`: one SHA-256 hash per distributable artifact.
+- `SHA256SUMS.sigstore.json`: the Sigstore bundle for the manifest.
+
+`SHA256SUMS` is generated after all platform builds finish and is signed once. The manifest itself is excluded from its own hash list. The signature and bundle are excluded as well.
+
+Older previews such as `v0.1.0-unsigned.1` and `v0.1.0-unsigned.2` predate this signing flow and do not have a Sigstore bundle.
+
+### What Sigstore adds
+
+- **Sigstore** is an open standard and public infrastructure for signing software artifacts.
+- **Keyless signing** obtains a short-lived certificate from **Fulcio** using the workflow's GitHub OIDC identity. There is no permanent private key in the repository or in GitHub secrets.
+- **Rekor** records the signature in a public transparency log.
+- **SHA-256** proves that each downloaded installer matches the signed manifest. It detects altered or truncated files.
+
+The signature proves the manifest came from the named repository, workflow, and Git ref. It does not prove the software is free of malware, and it does not replace platform code signing.
+
+### Verify a release
+
+Download all files from the release into one directory, including `SHA256SUMS` and `SHA256SUMS.sigstore.json`. Verify the signature first, then the hashes.
+
+The identity must match the workflow and Git ref that signed the release exactly. For a tag-triggered preview:
+
+```text
+https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/preview-builds.yml@refs/tags/v0.1.0-unsigned.3
+```
+
+For a signed stable release:
+
+```text
+https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/release.yml@refs/tags/v0.2.0
+```
+
+#### Linux and macOS
+
+```bash
+bash scripts/verify-release.sh \
+  --identity "https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/preview-builds.yml@refs/tags/v0.1.0-unsigned.3" \
+  --dir ./hippo-shift-download
+```
+
+The script checks that Cosign is installed, verifies the Sigstore bundle against the exact identity and `https://token.actions.githubusercontent.com`, then verifies every hash in `SHA256SUMS`.
+
+You can also do it manually:
+
+```bash
+cosign verify-blob SHA256SUMS \
+  --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/preview-builds.yml@refs/tags/v0.1.0-unsigned.3" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+
+sha256sum -c SHA256SUMS          # Linux
+shasum -a 256 -c SHA256SUMS      # macOS
+```
+
+#### Windows PowerShell
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\verify-release.ps1 `
+  -Identity "https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/preview-builds.yml@refs/tags/v0.1.0-unsigned.3" `
+  -Directory .\hippo-shift-download
+```
+
+The PowerShell script performs the same checks using Cosign and `Get-FileHash`.
+
+Install Cosign from the [official Sigstore installation guide](https://docs.sigstore.dev/cosign/system_config/installation/).
+
+### Limitations
+
+- Sigstore verifies the manifest's origin and integrity; it is not an antivirus scan.
+- It does not remove Windows SmartScreen warnings.
+- It is not a replacement for Windows Authenticode signing.
+- It is not a replacement for macOS Developer ID signing and notarization.
+- Rekor is public. The signature and certificate are public evidence, not secrets.
+- The preview workflow rejects branch refs so release signatures use the tag identity, not a mutable branch. Manual rebuilds must dispatch against the existing tag ref.
 
 ---
 
@@ -505,7 +619,7 @@ CI is green on Windows, Ubuntu and macOS through GitHub Actions using Rust stabl
 | Planner + Laravel Upgrade | Delivered |
 | Structural converters | Delivered for the implemented modules |
 | Checkpoints + revert | Delivered for conversion |
-| Validation levels 1‚Äì8 | Delivered for the Rust target |
+| Validation levels 1ñ8 | Delivered for the Rust target |
 | Flutter/Dart mapping | Delivered structurally |
 | Providers + ACP adapters | OpenCode verified; others registered |
 | Studio Local + databases | Delivered; Docker required |
@@ -554,7 +668,7 @@ docs                      integration, security and screenshot guides
 - [x] Versioned migration planner and Laravel Upgrade workflow
 - [x] Real Laravel for Rust 0.2.0 scaffold and structural converters
 - [x] Conversion checkpoints and approved revert
-- [x] Validation levels 1‚Äì8 and persisted evidence gate
+- [x] Validation levels 1ñ8 and persisted evidence gate
 - [x] Flutter/Dart route mapping and copyable smoke test
 - [x] Provider integration, OS keychain and ACP adapters
 - [x] Agent session persistence and resume fallback
