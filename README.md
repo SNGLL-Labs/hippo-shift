@@ -23,7 +23,7 @@
 > Hippo Shift is a **public preview**. The original Laravel project is opened read-only; conversion writes only to a separate Laravel for Rust target or Git worktree. A migration is never marked complete merely because a process exited — the eight-level evidence gate must pass.
 
 > [!TIP]
-> **Unsigned preview installers:** [open the latest preview release](https://github.com/SNGLL-Labs/hippo-shift/releases?q=unsigned&expanded=true) for Windows x64 (`.exe`, `.msi`), macOS Intel/Apple Silicon (`.dmg`) and Linux x64 (`.AppImage`, `.deb`). These builds are not code-signed: Windows may show SmartScreen and macOS may require Gatekeeper approval.
+> **Installers:** [download the latest release](https://github.com/SNGLL-Labs/hippo-shift/releases/latest) for Windows x64 (`.exe`, `.msi`), macOS Intel/Apple Silicon (`.dmg`) and Linux x64 (`.AppImage`, `.deb`). Platform Authenticode signing and macOS notarization are not configured, so SmartScreen or Gatekeeper may show warnings.
 
 ---
 
@@ -510,7 +510,7 @@ New preview and signed releases built by the updated workflow are published with
 
 `SHA256SUMS` is generated after all platform builds finish and is signed once. The manifest itself is excluded from its own hash list. The signature and bundle are excluded as well.
 
-Older previews such as `v0.1.0-unsigned.1` and `v0.1.0-unsigned.2` predate this signing flow and do not have a Sigstore bundle.
+Releases published before this integrity flow do not have a Sigstore bundle.
 
 ### What Sigstore adds
 
@@ -525,10 +525,10 @@ The signature proves the manifest came from the named repository, workflow, and 
 
 Download all files from the release into one directory, including `SHA256SUMS` and `SHA256SUMS.sigstore.json`. Verify the signature first, then the hashes.
 
-The identity must match the workflow and Git ref that signed the release exactly. For a tag-triggered preview:
+The identity must match the workflow and Git ref that signed the release exactly. For a release built by `release-builds.yml`:
 
 ```text
-https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/preview-builds.yml@refs/tags/v0.1.0-unsigned.3
+https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/release-builds.yml@refs/tags/v0.1.1
 ```
 
 For a signed stable release:
@@ -541,7 +541,7 @@ https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/release.yml@refs/tag
 
 ```bash
 bash scripts/verify-release.sh \
-  --identity "https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/preview-builds.yml@refs/tags/v0.1.0-unsigned.3" \
+  --identity "https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/release-builds.yml@refs/tags/v0.1.1" \
   --dir ./hippo-shift-download
 ```
 
@@ -552,7 +552,7 @@ You can also do it manually:
 ```bash
 cosign verify-blob SHA256SUMS \
   --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity "https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/preview-builds.yml@refs/tags/v0.1.0-unsigned.3" \
+  --certificate-identity "https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/release-builds.yml@refs/tags/v0.1.1" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
 sha256sum -c SHA256SUMS          # Linux
@@ -563,7 +563,7 @@ shasum -a 256 -c SHA256SUMS      # macOS
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\verify-release.ps1 `
-  -Identity "https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/preview-builds.yml@refs/tags/v0.1.0-unsigned.3" `
+  -Identity "https://github.com/SNGLL-Labs/hippo-shift/.github/workflows/release-builds.yml@refs/tags/v0.1.1" `
   -Directory .\hippo-shift-download
 ```
 

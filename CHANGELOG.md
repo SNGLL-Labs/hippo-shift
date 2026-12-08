@@ -1,10 +1,36 @@
-﻿# Changelog
+# Changelog
 
 ## Unreleased
 
 ### Changed
 
 - Relicensed future versions under MIT OR Apache-2.0. The v0.1.0 tag remains MIT.
+
+## v0.1.1 - Release integrity
+
+### Added
+
+- Sigstore keyless signing of `SHA256SUMS` for release artifacts.
+- `SHA256SUMS.sigstore.json` bundles backed by Fulcio and Rekor.
+- Linux/macOS and Windows verification scripts.
+- Release verification documentation and exact workflow identities.
+
+### Changed
+
+- GitHub Releases now publish installers, `SHA256SUMS`, and the Sigstore bundle.
+- Release builds sign the manifest through GitHub OIDC without permanent signing keys.
+- Release naming now uses plain version tags.
+
+### Verified
+
+- Cosign v3.1.6 signed and verified the release manifest through GitHub Actions.
+- Six installers matched the signed SHA-256 manifest.
+- Wrong workflow identity, wrong OIDC issuer, modified manifest and modified installer were rejected.
+
+### Known limitations
+
+- Windows Authenticode signing and macOS notarization are not configured.
+- Sigstore verifies the manifest and artifact integrity; it is not a malware scan.
 
 ## v0.1.0 — Public Preview
 

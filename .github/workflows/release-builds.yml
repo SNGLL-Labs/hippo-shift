@@ -1,4 +1,4 @@
-name: preview-builds
+name: release-builds
 
 env:
   NODE_OPTIONS: --max-old-space-size=6144
@@ -8,26 +8,28 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag for unsigned preview assets
+        description: Release tag
         required: true
-        default: v0.1.0-unsigned.3
+        default: v0.1.1
   push:
     tags:
-      - "v*-unsigned.*"
+      - "v*"
 
 permissions:
   contents: write
 
 concurrency:
-  group: preview-builds-${{ github.event.inputs.tag || github.ref_name }}
+  group: release-builds-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   verify:
+    if: vars.RELEASE_SIGNING_ENABLED != 'true'
     uses: ./.github/workflows/ci.yml
 
   prepare:
     needs: verify
+    if: vars.RELEASE_SIGNING_ENABLED != 'true'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -37,14 +39,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      - name: Create or reset draft preview release
+      - name: Create or reset draft release
         id: create
         shell: bash
         run: |
           set -euo pipefail
 
           if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
-            echo "::error::Preview releases must run from a tag ref. Push a version tag, or dispatch with --ref <tag>."
+            echo "::error::Release builds must run from a tag ref. Push a version tag, or dispatch with --ref <tag>."
             exit 1
           fi
 
@@ -61,16 +63,15 @@ jobs:
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             is_draft=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
             if [ "$is_draft" != "true" ]; then
-              echo "::error::Release $RELEASE_TAG is already published. Use a new preview tag instead of overwriting published assets."
+              echo "::error::Release $RELEASE_TAG is already published. Use a new tag instead of overwriting published assets."
               exit 1
             fi
 
             gh release edit "$RELEASE_TAG" \
               --repo "$GITHUB_REPOSITORY" \
               --draft \
-              --prerelease \
-              --title "Hippo Shift ${RELEASE_TAG} (unsigned preview)" \
-              --notes "Unsigned preview installers built automatically by GitHub Actions. Expect Windows SmartScreen and macOS Gatekeeper warnings. The release is published only after all platform installers and checksums are present."
+              --title "Hippo Shift ${RELEASE_TAG}" \
+              --notes "Installers built automatically by GitHub Actions. SHA256SUMS is signed with Sigstore. Platform Authenticode signing and macOS notarization are not configured. The release is published only after all platform installers, integrity files and signatures are present."
 
             existing_assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
             if [ -n "$existing_assets" ]; then
@@ -90,9 +91,8 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               "${create_target[@]}" \
               --draft \
-              --prerelease \
-              --title "Hippo Shift ${RELEASE_TAG} (unsigned preview)" \
-              --notes "Unsigned preview installers built automatically by GitHub Actions. Expect Windows SmartScreen and macOS Gatekeeper warnings. The release is published only after all platform installers and checksums are present."
+              --title "Hippo Shift ${RELEASE_TAG}" \
+              --notes "Installers built automatically by GitHub Actions. SHA256SUMS is signed with Sigstore. Platform Authenticode signing and macOS notarization are not configured. The release is published only after all platform installers, integrity files and signatures are present."
           fi
 
           release_id=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
@@ -100,7 +100,7 @@ jobs:
 
   windows:
     needs: prepare
-    if: needs.prepare.outputs.skip != 'true'
+    if: vars.RELEASE_SIGNING_ENABLED != 'true' && needs.prepare.outputs.skip != 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -113,24 +113,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          key: preview-windows
+          key: release-windows
       - run: pnpm install --frozen-lockfile
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ env.RELEASE_TAG }}
-          releaseName: Hippo Shift ${{ env.RELEASE_TAG }} (unsigned preview)
+          releaseName: Hippo Shift ${{ env.RELEASE_TAG }}
           releaseId: ${{ needs.prepare.outputs.release_id }}
           releaseDraft: true
           includeUpdaterJson: false
           tauriScript: pnpm tauri
           projectPath: apps/desktop
-          args: --config src-tauri/tauri.unsigned.conf.json --bundles nsis,msi
+          args: --config src-tauri/tauri.release.conf.json --bundles nsis,msi
 
   macos:
     needs: prepare
-    if: needs.prepare.outputs.skip != 'true'
+    if: vars.RELEASE_SIGNING_ENABLED != 'true' && needs.prepare.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -149,24 +149,24 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
-          key: preview-macos-${{ matrix.target }}
+          key: release-macos-${{ matrix.target }}
       - run: pnpm install --frozen-lockfile
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ env.RELEASE_TAG }}
-          releaseName: Hippo Shift ${{ env.RELEASE_TAG }} (unsigned preview)
+          releaseName: Hippo Shift ${{ env.RELEASE_TAG }}
           releaseId: ${{ needs.prepare.outputs.release_id }}
           releaseDraft: true
           includeUpdaterJson: false
           tauriScript: pnpm tauri
           projectPath: apps/desktop
-          args: --target ${{ matrix.target }} --config src-tauri/tauri.unsigned.conf.json --bundles dmg
+          args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json --bundles dmg
 
   linux:
     needs: prepare
-    if: needs.prepare.outputs.skip != 'true'
+    if: vars.RELEASE_SIGNING_ENABLED != 'true' && needs.prepare.outputs.skip != 'true'
     # Ubuntu 22.04 ships PipeWire headers that are too old for xcap/libspa 0.10.
     # Pin 24.04 so the Linux bundle compiles against the required PipeWire API.
     runs-on: ubuntu-24.04
@@ -181,7 +181,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          key: preview-linux
+          key: release-linux
       - name: Linux system dependencies
         run: |
           sudo apt-get update
@@ -194,24 +194,24 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ env.RELEASE_TAG }}
-          releaseName: Hippo Shift ${{ env.RELEASE_TAG }} (unsigned preview)
+          releaseName: Hippo Shift ${{ env.RELEASE_TAG }}
           releaseId: ${{ needs.prepare.outputs.release_id }}
           releaseDraft: true
           includeUpdaterJson: false
           tauriScript: pnpm tauri
           projectPath: apps/desktop
-          args: --config src-tauri/tauri.unsigned.conf.json --bundles appimage,deb
+          args: --config src-tauri/tauri.release.conf.json --bundles appimage,deb
 
   integrity:
     needs: [prepare, windows, macos, linux]
-    if: needs.prepare.outputs.skip != 'true'
+    if: vars.RELEASE_SIGNING_ENABLED != 'true' && needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      CERTIFICATE_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/preview-builds.yml@${{ github.ref }}
+      CERTIFICATE_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release-builds.yml@${{ github.ref }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -233,7 +233,7 @@ jobs:
 
   publish:
     needs: [prepare, integrity]
-    if: needs.prepare.outputs.skip != 'true'
+    if: vars.RELEASE_SIGNING_ENABLED != 'true' && needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -286,6 +286,6 @@ jobs:
           fi
 
           echo "All required installer formats and integrity files are present."
-      - name: Publish preview release
+      - name: Publish release
         shell: bash
         run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false

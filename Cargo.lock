@@ -1507,7 +1507,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "forge-agents"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "forge-core",
@@ -1520,7 +1520,7 @@ dependencies = [
 
 [[package]]
 name = "forge-ai"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "forge-core",
@@ -1535,7 +1535,7 @@ dependencies = [
 
 [[package]]
 name = "forge-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "regex",
  "serde",
@@ -1547,7 +1547,7 @@ dependencies = [
 
 [[package]]
 name = "forge-flutter"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "forge-core",
  "regex",
@@ -1559,7 +1559,7 @@ dependencies = [
 
 [[package]]
 name = "forge-git"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "forge-core",
@@ -1572,7 +1572,7 @@ dependencies = [
 
 [[package]]
 name = "forge-github"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
@@ -1582,7 +1582,7 @@ dependencies = [
 
 [[package]]
 name = "forge-laravel"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "forge-core",
  "forge-platform",
@@ -1596,7 +1596,7 @@ dependencies = [
 
 [[package]]
 name = "forge-local"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "forge-core",
@@ -1617,7 +1617,7 @@ dependencies = [
 
 [[package]]
 name = "forge-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "forge-platform",
  "keyring",
@@ -1630,7 +1630,7 @@ dependencies = [
 
 [[package]]
 name = "forge-migration"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "forge-ai",
@@ -1646,7 +1646,7 @@ dependencies = [
 
 [[package]]
 name = "forge-platform"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "forge-core",
@@ -1662,7 +1662,7 @@ dependencies = [
 
 [[package]]
 name = "forge-plugins"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "forge-core",
  "serde",
@@ -1672,7 +1672,7 @@ dependencies = [
 
 [[package]]
 name = "forge-reporting"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "forge-core",
  "serde",
@@ -1681,7 +1681,7 @@ dependencies = [
 
 [[package]]
 name = "forge-skills"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "forge-core",
  "hex",
@@ -1693,7 +1693,7 @@ dependencies = [
 
 [[package]]
 name = "forge-storage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "forge-core",
  "serde",
@@ -1705,7 +1705,7 @@ dependencies = [
 
 [[package]]
 name = "forge-toolchain"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "forge-core",
  "forge-platform",
@@ -1718,7 +1718,7 @@ dependencies = [
 
 [[package]]
 name = "forge-updates"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "semver",
  "serde",
@@ -1726,7 +1726,7 @@ dependencies = [
 
 [[package]]
 name = "forge-validation"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "forge-core",
  "forge-platform",
@@ -2865,7 +2865,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "laravel-forge-ai"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "forge-agents",
