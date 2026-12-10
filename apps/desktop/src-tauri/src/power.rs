@@ -125,10 +125,8 @@ fn start_platform_inhibitor(manager: Arc<PowerManager>) {
                     .arg("-i")
                     .spawn()
                     .ok();
-            } else if !wanted {
-                if let Some(mut process) = child.take() {
-                    let _ = process.kill();
-                }
+            } else if !wanted && let Some(mut process) = child.take() {
+                let _ = process.kill();
             }
             std::thread::sleep(std::time::Duration::from_secs(3));
         }
@@ -152,10 +150,8 @@ fn start_platform_inhibitor(manager: Arc<PowerManager>) {
                     ])
                     .spawn()
                     .ok();
-            } else if !wanted {
-                if let Some(mut process) = child.take() {
-                    let _ = process.kill();
-                }
+            } else if !wanted && let Some(mut process) = child.take() {
+                let _ = process.kill();
             }
             std::thread::sleep(std::time::Duration::from_secs(3));
         }
