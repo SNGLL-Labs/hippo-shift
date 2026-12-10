@@ -76,6 +76,7 @@ pub struct RunRow {
     pub project_id: String,
     pub kind: String,
     pub state: String,
+    pub strategy: String,
     pub plan_version_id: Option<String>,
     pub worktree_path: Option<String>,
     pub target_path: Option<String>,
@@ -435,6 +436,7 @@ pub struct ChatConversationRow {
     pub title: String,
     pub mode: String,
     pub engine_kind: String,
+    pub strategy: String,
     pub provider_id: Option<String>,
     pub model_id: Option<String>,
     pub agent_kind: Option<String>,
@@ -493,6 +495,20 @@ pub struct CheckpointFileRow {
     pub existed: bool,
     pub backup_path: Option<String>,
 }
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct AiSubagentRow {
+    pub id: String,
+    pub name: String,
+    pub role: String,
+    pub provider_id: String,
+    pub model_id: String,
+    pub system_prompt: Option<String>,
+    pub enabled: bool,
+    pub position: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct AgentPathRow {
     pub agent_kind: String,

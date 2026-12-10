@@ -1,5 +1,5 @@
 use forge_core::Result;
-use forge_laravel::extract::{FormRequestInfo, ModelInfo};
+use forge_laravel::extract::{FormRequestInfo, MigrationInfo, ModelInfo};
 
 use crate::{
     convert::{ConversionDraft, GeneratedFile},
@@ -11,6 +11,7 @@ pub fn convert(
     profile: &TargetProfile,
     request: &FormRequestInfo,
     model: Option<&ModelInfo>,
+    migration: Option<&MigrationInfo>,
 ) -> Result<ConversionDraft> {
     let mut reasons = Vec::new();
     let mut notes = Vec::new();
@@ -25,7 +26,16 @@ pub fn convert(
             continue;
         }
 
-        let mut rust_type = "String".to_string();
+        let mut rust_type = migration
+            .and_then(|migration| {
+                migration
+                    .columns
+                    .iter()
+                    .find(|column| column.name == *field)
+            })
+            .and_then(|column| profile.type_for(&column.kind))
+            .map(str::to_string)
+            .unwrap_or_else(|| "String".to_string());
         let mut attributes: Vec<String> = Vec::new();
         let mut optional = true;
 
@@ -194,7 +204,7 @@ mod tests {
     #[test]
     fn generates_a_fill_input_with_mapped_rules() {
         let profile = TargetProfile::embedded().expect("profile");
-        let draft = convert(&profile, &request(), Some(&model())).expect("draft");
+        let draft = convert(&profile, &request(), Some(&model()), None).expect("draft");
         let contents = &draft.target_files[0].contents;
         assert_eq!(
             draft.target_files[0].path,
@@ -219,7 +229,7 @@ mod tests {
         request
             .rules
             .insert("user_id".into(), "required|exists:users,id".into());
-        let draft = convert(&profile, &request, None).expect("draft");
+        let draft = convert(&profile, &request, None, None).expect("draft");
         assert!(draft.is_review());
         assert!(draft.reasons.iter().any(|reason| reason.contains("exists")));
         assert!(
@@ -230,11 +240,32 @@ mod tests {
     }
 
     #[test]
+    fn infers_request_types_from_the_migration() {
+        let profile = TargetProfile::embedded().expect("profile");
+        let mut request = request();
+        request
+            .rules
+            .insert("user_id".into(), "required|exists:users,id".into());
+        let migration = MigrationInfo {
+            table: "posts".into(),
+            file: "create_posts.php".into(),
+            columns: vec![forge_laravel::extract::ColumnInfo {
+                name: "user_id".into(),
+                kind: "bigInteger".into(),
+                nullable: false,
+                default: None,
+            }],
+            line: 1,
+        };
+        let draft = convert(&profile, &request, None, Some(&migration)).expect("draft");
+        assert!(draft.target_files[0].contents.contains("pub user_id: i64"));
+    }
+    #[test]
     fn omits_fills_when_fields_are_not_mass_assignable() {
         let profile = TargetProfile::embedded().expect("profile");
         let mut model = model();
         model.fillable = vec!["title".into()];
-        let draft = convert(&profile, &request(), Some(&model)).expect("draft");
+        let draft = convert(&profile, &request(), Some(&model), None).expect("draft");
         assert!(draft.target_files[0].contents.contains("#[laravel::input]"));
         assert!(!draft.target_files[0].contents.contains("fills ="));
         assert!(!draft.notes.is_empty());

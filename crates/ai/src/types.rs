@@ -144,10 +144,10 @@ pub fn extract_json(text: &str) -> Option<serde_json::Value> {
     let fenced = trimmed
         .split("```")
         .find(|chunk| chunk.trim_start().starts_with('{') || chunk.trim_start().starts_with('['));
-    if let Some(chunk) = fenced {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(chunk.trim()) {
-            return Some(value);
-        }
+    if let Some(chunk) = fenced
+        && let Ok(value) = serde_json::from_str::<serde_json::Value>(chunk.trim())
+    {
+        return Some(value);
     }
 
     let start = trimmed.find(['{', '['])?;

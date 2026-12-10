@@ -165,10 +165,10 @@ fn map_type(
     reasons: &mut Vec<String>,
     notes: &mut Vec<String>,
 ) -> (String, Option<&'static str>) {
-    if let Some(cast) = cast {
-        if let Some(mapped) = cast_type(cast, column, reasons, notes) {
-            return mapped;
-        }
+    if let Some(cast) = cast
+        && let Some(mapped) = cast_type(cast, column, reasons, notes)
+    {
+        return mapped;
     }
 
     match profile.type_for(kind) {

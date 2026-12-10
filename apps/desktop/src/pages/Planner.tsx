@@ -1,4 +1,4 @@
-﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCheck, ListPlus, Send, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -14,6 +14,7 @@ import {
   Field,
   Modal,
   Progress,
+  Select,
   Spinner,
   Table,
   Td,
@@ -27,6 +28,7 @@ export default function Planner() {
   const queryClient = useQueryClient();
   const { projectId } = useSelectedProject();
   const [instruction, setInstruction] = useState("");
+  const [strategy, setStrategy] = useState("single");
   const [pending, setPending] = useState<{
     title: string;
     scope: string;
@@ -37,6 +39,9 @@ export default function Planner() {
   const [upgradeRunId, setUpgradeRunId] = useState<string | null>(null);
   const [composerOutput, setComposerOutput] = useState<string | null>(null);
   const [tab, setTab] = useState<"rust" | "upgrade">("rust");
+
+  const subagents = useQuery({ queryKey: ["subagents"], queryFn: api.subagentsGet });
+  const canUseMulti = Boolean(subagents.data?.enabled && subagents.data.agents.length);
 
   const plan = useQuery({
     queryKey: ["plan", projectId],
@@ -61,7 +66,7 @@ export default function Planner() {
   });
 
   const revise = useMutation({
-    mutationFn: () => api.planMessage(projectId ?? "", instruction),
+    mutationFn: () => api.planMessage(projectId ?? "", instruction, strategy),
     onSuccess: (view) => {
       setInstruction("");
       toast.success(`Plan revised to version ${view.version.version}`);
@@ -316,9 +321,15 @@ export default function Planner() {
                 placeholder="e.g. Split the services phase per module and move authentication before routes."
               />
               <div className="flex items-center justify-between">
-                <p className="text-[11px] text-[var(--muted)]">
-                  Requires a provider model assigned to the planning purpose.
-                </p>
+                <div className="flex items-center gap-2">
+                  <Select value={strategy} onChange={(event) => setStrategy(event.target.value)} disabled={!canUseMulti}>
+                    <option value="single">1 agent</option>
+                    <option value="multi">Multi-agent</option>
+                  </Select>
+                  <p className="text-[11px] text-[var(--muted)]">
+                    Requires a provider model assigned to the planning purpose.
+                  </p>
+                </div>
                 <Button
                   busy={revise.isPending}
                   disabled={!instruction.trim() || view.version.approved_at !== null}

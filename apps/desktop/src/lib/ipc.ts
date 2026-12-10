@@ -1,16 +1,16 @@
-﻿import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(command, args);
   } catch (error) {
     if (typeof error === "string") {
-      throw new Error(error);
+      throw new Error(error, { cause: error });
     }
     if (error instanceof Error) {
       throw error;
     }
-    throw new Error(JSON.stringify(error));
+    throw new Error(JSON.stringify(error), { cause: error });
   }
 }
 
@@ -61,6 +61,7 @@ export type Run = {
   project_id: string;
   kind: string;
   state: string;
+  strategy: string;
   plan_version_id: string | null;
   worktree_path: string | null;
   target_path: string | null;
@@ -257,6 +258,24 @@ export type Agent = {
   last_probe: string | null;
 };
 
+export type AiSubagent = {
+  id: string;
+  name: string;
+  role: string;
+  provider_id: string;
+  model_id: string;
+  system_prompt: string | null;
+  enabled: boolean;
+  position: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SubagentsState = {
+  enabled: boolean;
+  agents: AiSubagent[];
+};
+
 export type PlanVersion = {
   id: string;
   plan_id: string;
@@ -339,10 +358,12 @@ export type Checkpoint = {
 };
 export type ConversionResult = {
   checkpoint_id?: string | null;
+  checkpoint_ids?: string[];
   run_id: string;
   target_dir: string;
   written: string[];
   drafts: ConversionDraft[];
+  review?: string | null;
 };
 export type ConversionRow = {
   id: string;
@@ -425,6 +446,7 @@ export type FlutterCall = {
   line: number;
   auth: boolean;
   refresh: boolean;
+  payload_fields: string[];
 };
 
 export type FlutterEndpoint = {
@@ -684,6 +706,7 @@ export type ChatConversation = {
   title: string;
   mode: string;
   engine_kind: string;
+  strategy: string;
   provider_id: string | null;
   model_id: string | null;
   agent_kind: string | null;
@@ -1061,6 +1084,7 @@ export const api = {
     title?: string;
     mode?: string;
     engineKind?: string;
+    strategy?: string;
     agentKind?: string | null;
   }) =>
     call<ChatConversation>("chat_conversation_create", {
@@ -1068,6 +1092,7 @@ export const api = {
       title: input.title ?? null,
       mode: input.mode ?? null,
       engineKind: input.engineKind ?? null,
+      strategy: input.strategy ?? null,
       agentKind: input.agentKind ?? null,
     }),
   chatConversationDetail: (conversationId: string) =>
@@ -1077,6 +1102,7 @@ export const api = {
     title: string,
     mode: string,
     engineKind: string,
+    strategy?: string | null,
     agentKind?: string | null,
   ) =>
     call<ChatConversation>("chat_conversation_update", {
@@ -1084,6 +1110,7 @@ export const api = {
       title,
       mode,
       engineKind,
+      strategy: strategy ?? null,
       agentKind: agentKind ?? null,
     }),
   chatConversationDelete: (conversationId: string) =>
@@ -1263,6 +1290,43 @@ export const api = {
   providerSetModel: (providerId: string, modelId: string, purpose: string) =>
     call<void>("provider_set_model", { providerId, modelId, purpose }),
   providerDelete: (providerId: string) => call<void>("provider_delete", { providerId }),
+  subagentsGet: () => call<SubagentsState>("subagents_get"),
+  subagentsSetEnabled: (enabled: boolean) =>
+    call<SubagentsState>("subagents_set_enabled", { enabled }),
+  subagentCreate: (input: {
+    name: string;
+    role: string;
+    providerId: string;
+    modelId: string;
+    systemPrompt?: string | null;
+  }) =>
+    call<AiSubagent>("subagent_create", {
+      name: input.name,
+      role: input.role,
+      providerId: input.providerId,
+      modelId: input.modelId,
+      systemPrompt: input.systemPrompt ?? null,
+    }),
+  subagentUpdate: (input: {
+    subagentId: string;
+    name: string;
+    role: string;
+    providerId: string;
+    modelId: string;
+    systemPrompt?: string | null;
+    enabled: boolean;
+  }) =>
+    call<void>("subagent_update", {
+      subagentId: input.subagentId,
+      name: input.name,
+      role: input.role,
+      providerId: input.providerId,
+      modelId: input.modelId,
+      systemPrompt: input.systemPrompt ?? null,
+      enabled: input.enabled,
+    }),
+  subagentDelete: (subagentId: string) =>
+    call<void>("subagent_delete", { subagentId }),
 
   agents: () => call<Agent[]>("agents_list"),
   agentPaths: () => call<string[]>("agent_paths_list"),
@@ -1277,8 +1341,12 @@ export const api = {
 
   planGenerate: (projectId: string) => call<PlanView>("plan_generate", { projectId }),
   planGet: (projectId: string) => call<PlanView | null>("plan_get", { projectId }),
-  planMessage: (projectId: string, instruction: string) =>
-    call<PlanView>("plan_message", { projectId, instruction }),
+  planMessage: (projectId: string, instruction: string, strategy?: string) =>
+    call<PlanView>("plan_message", {
+      projectId,
+      instruction,
+      strategy: strategy ?? null,
+    }),
   planApprove: (versionId: string) => call<void>("plan_approve", { versionId }),
 
   upgradePlan: (projectId: string) => call<UpgradeView>("upgrade_plan", { projectId }),
@@ -1291,11 +1359,17 @@ export const api = {
   composerUpdate: (runId: string, approvalId: string) =>
     call<string>("upgrade_composer_update", { runId, approvalId }),
 
-  conversionRun: (projectId: string, targetDir: string, controller?: string) =>
+  conversionRun: (
+    projectId: string,
+    targetDir: string,
+    controller?: string,
+    strategy?: string,
+  ) =>
     call<ConversionResult>("conversion_run", {
       projectId,
       targetDir,
       controller: controller ?? null,
+      strategy: strategy ?? null,
     }),
   conversions: (runId: string) => call<ConversionRow[]>("conversion_list", { runId }),
   conversionCheckpoints: (runId: string) =>

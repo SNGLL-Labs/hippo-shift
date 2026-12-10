@@ -411,17 +411,15 @@ pub async fn local_service_set_port(
     if updated.adapter == "caddy" {
         caddy_config(&updated)?;
     }
-    if was_running {
-        if let Err(error) = start_service(&state, &updated).await {
-            let _ = state
-                .db
-                .local_service_set_port(&service.id, service.port)
-                .await;
-            if let Ok(Some(old_service)) = state.db.local_service_get(&service_id).await {
-                let _ = start_service(&state, &old_service).await;
-            }
-            return Err(format!("the new port failed; reverted: {error}"));
+    if was_running && let Err(error) = start_service(&state, &updated).await {
+        let _ = state
+            .db
+            .local_service_set_port(&service.id, service.port)
+            .await;
+        if let Ok(Some(old_service)) = state.db.local_service_get(&service_id).await {
+            let _ = start_service(&state, &old_service).await;
         }
+        return Err(format!("the new port failed; reverted: {error}"));
     }
     let updated = state
         .db
@@ -587,19 +585,17 @@ pub async fn local_service_update(
     if updated.adapter == "caddy" {
         caddy_config(&updated)?;
     }
-    if was_running {
-        if let Err(error) = start_service(&state, &updated).await {
-            if let Some(old) = &old_version {
-                let _ = state
-                    .db
-                    .local_service_versions_activate(&service.id, old)
-                    .await;
-                if let Ok(Some(old_service)) = state.db.local_service_get(&service_id).await {
-                    let _ = start_service(&state, &old_service).await;
-                }
+    if was_running && let Err(error) = start_service(&state, &updated).await {
+        if let Some(old) = &old_version {
+            let _ = state
+                .db
+                .local_service_versions_activate(&service.id, old)
+                .await;
+            if let Ok(Some(old_service)) = state.db.local_service_get(&service_id).await {
+                let _ = start_service(&state, &old_service).await;
             }
-            return Err(format!("update failed and was rolled back: {error}"));
         }
+        return Err(format!("update failed and was rolled back: {error}"));
     }
     let updated = state
         .db

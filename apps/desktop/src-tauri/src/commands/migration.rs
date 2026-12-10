@@ -1,8 +1,12 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use forge_ai::provider::ProviderKind;
-use forge_ai::{Price, ProviderClient, estimate_cost};
+use forge_ai::{
+    CompletionRequest, Executor, FallbackAttempt, FallbackExecutor, Message, Price, ProviderClient,
+    estimate_cost,
+};
 use forge_core::domain::{ModelPurpose, ValidationVerdict};
 use forge_core::ids::new_id;
 use forge_flutter::{ApiEndpoint, FlutterReport};
@@ -55,6 +59,8 @@ pub struct ConversionResult {
     pub written: Vec<String>,
     pub drafts: Vec<ConversionDraft>,
     pub checkpoint_id: Option<String>,
+    pub checkpoint_ids: Vec<String>,
+    pub review: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -123,14 +129,76 @@ async fn latest_analysis(
     Err("no completed analysis found; run the analysis first".to_string())
 }
 
+pub(crate) fn valid_strategy(strategy: &str) -> Result<&str, String> {
+    match strategy {
+        "single" | "multi" => Ok(strategy),
+        other => Err(format!(
+            "unknown AI strategy `{other}`; expected single or multi"
+        )),
+    }
+}
+
 pub(crate) async fn resolve_executor(
     state: &AppState,
     purpose: ModelPurpose,
-) -> Result<(ProviderClient, String), String> {
+    strategy: &str,
+) -> Result<(FallbackExecutor, String), String> {
     let providers = state.db.provider_list().await.map_err(fail)?;
+    let mut failures = Vec::new();
 
+    if strategy == "multi" && state.db.ai_subagents_enabled().await.map_err(fail)? {
+        let rows = state.db.ai_subagents_list().await.map_err(fail)?;
+        let mut attempts = Vec::new();
+        for row in rows.into_iter().filter(|row| row.enabled) {
+            let Some(provider) = providers
+                .iter()
+                .find(|provider| provider.id == row.provider_id && provider.enabled)
+            else {
+                failures.push(format!("{}: provider is missing or disabled", row.name));
+                continue;
+            };
+            let kind = match ProviderKind::from_str(&provider.kind) {
+                Ok(kind) => kind,
+                Err(error) => {
+                    failures.push(format!("{}: {error}", row.name));
+                    continue;
+                }
+            };
+            let key = provider
+                .credential_ref
+                .as_ref()
+                .and_then(|_| read_secret(&provider.id));
+            match ProviderClient::new(kind, Some(provider.base_url.as_str()), key.as_deref()) {
+                Ok(client) => {
+                    let label = format!("{} · {}", row.name, row.model_id);
+                    let mut attempt = FallbackAttempt::new(
+                        label,
+                        row.model_id.clone(),
+                        std::sync::Arc::new(client),
+                    );
+                    if let Some(prompt) = row.system_prompt.as_deref() {
+                        attempt = attempt.with_system_prompt(prompt);
+                    }
+                    attempts.push(attempt);
+                }
+                Err(error) => failures.push(format!("{}: {error}", row.name)),
+            }
+        }
+        if !attempts.is_empty() {
+            let first = attempts[0].model.clone();
+            return Ok((FallbackExecutor::new(attempts), first));
+        }
+    }
+
+    let mut attempts = Vec::new();
     for provider in providers.into_iter().filter(|provider| provider.enabled) {
-        let kind = ProviderKind::from_str(&provider.kind).map_err(fail)?;
+        let kind = match ProviderKind::from_str(&provider.kind) {
+            Ok(kind) => kind,
+            Err(error) => {
+                failures.push(format!("{}: {error}", provider.label));
+                continue;
+            }
+        };
         let key = provider
             .credential_ref
             .as_ref()
@@ -155,15 +223,29 @@ pub(crate) async fn resolve_executor(
             continue;
         };
 
-        let client = ProviderClient::new(kind, Some(provider.base_url.as_str()), key.as_deref())
-            .map_err(fail)?;
-        return Ok((client, selected.model_id.clone()));
+        match ProviderClient::new(kind, Some(provider.base_url.as_str()), key.as_deref()) {
+            Ok(client) => attempts.push(FallbackAttempt::new(
+                format!("{} · {}", provider.label, selected.model_id),
+                selected.model_id.clone(),
+                std::sync::Arc::new(client),
+            )),
+            Err(error) => failures.push(format!("{}: {error}", provider.label)),
+        }
     }
 
-    Err(
-        "configure an AI provider with a key and a model for this purpose in AI Providers"
-            .to_string(),
-    )
+    if attempts.is_empty() {
+        let suffix = if failures.is_empty() {
+            String::new()
+        } else {
+            format!(" Tried: {}.", failures.join("; "))
+        };
+        return Err(format!(
+            "configure at least one AI provider with a key and a model for this purpose in AI Providers.{suffix}"
+        ));
+    }
+
+    let first = attempts[0].model.clone();
+    Ok((FallbackExecutor::new(attempts), first))
 }
 
 #[tauri::command]
@@ -453,8 +535,10 @@ pub async fn plan_message(
     state: State<'_, AppState>,
     project_id: String,
     instruction: String,
+    strategy: Option<String>,
 ) -> Result<PlanView, String> {
-    revise_plan_inner(&state, &project_id, &instruction)
+    let strategy = valid_strategy(strategy.as_deref().unwrap_or("single"))?;
+    revise_plan_inner(&state, &project_id, &instruction, strategy)
         .await
         .map(|(view, _)| view)
 }
@@ -463,6 +547,7 @@ pub(crate) async fn revise_plan_inner(
     state: &AppState,
     project_id: &str,
     instruction: &str,
+    strategy: &str,
 ) -> Result<(PlanView, String), String> {
     if instruction.trim().is_empty() {
         return Err("the instruction is empty".to_string());
@@ -472,13 +557,20 @@ pub(crate) async fn revise_plan_inner(
         .await?
         .ok_or_else(|| "generate a plan first".to_string())?;
     let run_id = view.run.id.clone();
+    if strategy != view.run.strategy {
+        state
+            .db
+            .run_set_strategy(&run_id, strategy)
+            .await
+            .map_err(fail)?;
+    }
 
     if view.version.approved_at.is_some() {
         return Err("this plan is approved; create a new plan before changing it".to_string());
     }
 
     let current: Value = serde_json::from_str(&view.version.payload).map_err(fail)?;
-    let (executor, model) = resolve_executor(state, ModelPurpose::Planning).await?;
+    let (executor, model) = resolve_executor(state, ModelPurpose::Planning, strategy).await?;
     let patch = refine_plan(&executor, &model, &current, instruction)
         .await
         .map_err(fail)?;
@@ -791,8 +883,16 @@ pub async fn conversion_run(
     project_id: String,
     target_dir: String,
     controller: Option<String>,
+    strategy: Option<String>,
 ) -> Result<ConversionResult, String> {
+    let strategy = valid_strategy(strategy.as_deref().unwrap_or("single"))?;
     let project = project_of(&state, &project_id).await?;
+    let Some(plan) = load_plan(&state, &project_id).await? else {
+        return Err("generate and approve a migration plan before converting".to_string());
+    };
+    if plan.version.approved_at.is_none() {
+        return Err("approve the migration plan before converting".to_string());
+    }
     let (_, analysis) = latest_analysis(&state, &project_id).await?;
     let profile = TargetProfile::embedded().map_err(fail)?;
 
@@ -878,10 +978,37 @@ pub async fn conversion_run(
         .collect();
 
     let mut drafts = Vec::new();
-    drafts.push(convert_model(&profile, model, migration).map_err(fail)?);
+    let mut converted_models = BTreeSet::new();
+    let mut model_queue = vec![model];
+    while let Some(current) = model_queue.pop() {
+        if !converted_models.insert(current.class.clone()) {
+            continue;
+        }
+        let current_migration = analysis.migrations.iter().find(|migration| {
+            current
+                .table
+                .as_deref()
+                .map(|table| table == migration.table.as_str())
+                .unwrap_or(false)
+                || forge_migration::util::snake_case(&current.class) == migration.table
+        });
+        drafts.push(convert_model(&profile, current, current_migration).map_err(fail)?);
+        for relation in &current.relations {
+            if relation.kind != "belongsTo" {
+                continue;
+            }
+            if let Some(target) = analysis
+                .models
+                .iter()
+                .find(|candidate| candidate.class == relation.target)
+            {
+                model_queue.push(target);
+            }
+        }
+    }
 
     if let Some(request) = request {
-        drafts.push(convert_request(&profile, request, Some(model)).map_err(fail)?);
+        drafts.push(convert_request(&profile, request, Some(model), migration).map_err(fail)?);
     }
 
     let controller_file = analysis
@@ -950,6 +1077,11 @@ pub async fn conversion_run(
         .run_create(&project_id, "migration", None)
         .await
         .map_err(fail)?;
+    state
+        .db
+        .run_set_strategy(&run.id, strategy)
+        .await
+        .map_err(fail)?;
     let target_text = target.to_string_lossy().to_string();
     state
         .db
@@ -967,8 +1099,8 @@ pub async fn conversion_run(
         .map(|path| path.to_string_lossy().to_string())
         .collect::<Vec<_>>();
     let snapshot_root = state.paths.data_dir.join("checkpoints").join(&run.id);
-    let mut snapshots: Vec<(String, bool, Option<String>)> = Vec::new();
-    for draft in &drafts {
+    let mut checkpoint_ids = Vec::new();
+    for (index, draft) in drafts.iter().enumerate() {
         let php =
             std::fs::read_to_string(project_root.join(&draft.source_path)).unwrap_or_default();
         let rust = draft
@@ -978,6 +1110,24 @@ pub async fn conversion_run(
             .collect::<Vec<_>>()
             .join("\n");
 
+        let checkpoint = if draft.target_files.is_empty() {
+            None
+        } else {
+            Some(
+                state
+                    .db
+                    .checkpoint_create(
+                        &run.id,
+                        None,
+                        None,
+                        &format!("Task {}: {}", index + 1, draft.source_path),
+                    )
+                    .await
+                    .map_err(fail)?,
+            )
+        };
+        let mut draft_snapshots: Vec<(String, bool, Option<String>)> = Vec::new();
+
         for file in &draft.target_files {
             let candidate = target.join(&file.path);
             if let Some(parent) = candidate.parent() {
@@ -986,17 +1136,31 @@ pub async fn conversion_run(
             let destination = ensure_within(&target, &candidate).map_err(fail)?;
             let relative = file.path.clone();
             if destination.exists() {
-                let backup = snapshot_root.join(&relative);
+                let backup = checkpoint
+                    .as_ref()
+                    .map(|checkpoint| snapshot_root.join(&checkpoint.id).join(&relative))
+                    .unwrap_or_else(|| snapshot_root.join("unsnapshotted").join(&relative));
                 if let Some(parent) = backup.parent() {
                     std::fs::create_dir_all(parent).map_err(fail)?;
                 }
                 std::fs::copy(&destination, &backup).map_err(fail)?;
-                snapshots.push((relative, true, Some(backup.to_string_lossy().to_string())));
+                draft_snapshots.push((relative, true, Some(backup.to_string_lossy().to_string())));
             } else {
-                snapshots.push((relative, false, None));
+                draft_snapshots.push((relative, false, None));
             }
             atomic_write(&destination, file.contents.as_bytes()).map_err(fail)?;
             written.push(destination.to_string_lossy().to_string());
+        }
+
+        if let Some(checkpoint) = &checkpoint {
+            for (relative, existed, backup) in &draft_snapshots {
+                state
+                    .db
+                    .checkpoint_file_add(&checkpoint.id, relative, *existed, backup.as_deref())
+                    .await
+                    .map_err(fail)?;
+            }
+            checkpoint_ids.push(checkpoint.id.clone());
         }
 
         let target_path = draft
@@ -1043,25 +1207,83 @@ pub async fn conversion_run(
         .await
         .map_err(fail)?;
 
-    let checkpoint = state
-        .db
-        .checkpoint_create(&run.id, None, None, "Conversion")
-        .await
-        .map_err(fail)?;
-    for (relative, existed, backup) in &snapshots {
-        state
-            .db
-            .checkpoint_file_add(&checkpoint.id, relative, *existed, backup.as_deref())
-            .await
-            .map_err(fail)?;
-    }
+    let review = if strategy == "multi" {
+        let summary = drafts
+            .iter()
+            .take(40)
+            .map(|draft| {
+                format!(
+                    "- {} -> {:?} [{}]",
+                    draft.source_path,
+                    draft
+                        .target_files
+                        .iter()
+                        .map(|file| file.path.as_str())
+                        .collect::<Vec<_>>(),
+                    draft.status
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        match resolve_executor(&state, ModelPurpose::Conversion, strategy).await {
+            Ok((executor, model)) => {
+                let request = CompletionRequest::new(
+                    &model,
+                    vec![
+                        Message::system(
+                            "You review a Laravel PHP to Laravel for Rust conversion. \
+                             Be concise. Report concrete risks, missing validation, route/contract \
+                             mismatches and files that need a human. Do not claim to run commands.",
+                        ),
+                        Message::user(format!(
+                            "Review these generated files and return a short Markdown checklist:\n{summary}"
+                        )),
+                    ],
+                )
+                .with_max_tokens(1200);
+                match executor.complete(request, None).await {
+                    Ok(response) => Some(response.text.trim().to_string()),
+                    Err(error) => {
+                        let _ = state
+                            .db
+                            .audit_record(
+                                "ai",
+                                "conversion.review_failed",
+                                Some(run.id.as_str()),
+                                None,
+                                &error.to_string(),
+                            )
+                            .await;
+                        None
+                    }
+                }
+            }
+            Err(error) => {
+                let _ = state
+                    .db
+                    .audit_record(
+                        "ai",
+                        "conversion.review_skipped",
+                        Some(run.id.as_str()),
+                        None,
+                        &error,
+                    )
+                    .await;
+                None
+            }
+        }
+    } else {
+        None
+    };
 
     Ok(ConversionResult {
         run_id: run.id,
         target_dir: target.to_string_lossy().to_string(),
         written,
         drafts,
-        checkpoint_id: Some(checkpoint.id),
+        checkpoint_id: checkpoint_ids.last().cloned(),
+        checkpoint_ids,
+        review,
     })
 }
 
@@ -1397,31 +1619,31 @@ pub async fn report_generate(
 
     let mut sections = Vec::new();
 
-    if let Some(version_id) = &run.plan_version_id {
-        if let Some(version) = state.db.plan_version_get(version_id).await.map_err(fail)? {
-            let tasks = state.db.tasks_list(&version.id).await.map_err(fail)?;
-            let mut counts: std::collections::BTreeMap<String, usize> =
-                std::collections::BTreeMap::new();
-            for task in &tasks {
-                *counts.entry(task.state.clone()).or_default() += 1;
-            }
-            sections.push(ReportSection {
-                title: "Plan".into(),
-                lines: vec![
-                    format!(
-                        "Version {} (approved: {})",
-                        version.version,
-                        version.approved_at.is_some()
-                    ),
-                    format!("Tasks: {}", tasks.len()),
-                    counts
-                        .into_iter()
-                        .map(|(state, count)| format!("{state}: {count}"))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ],
-            });
+    if let Some(version_id) = &run.plan_version_id
+        && let Some(version) = state.db.plan_version_get(version_id).await.map_err(fail)?
+    {
+        let tasks = state.db.tasks_list(&version.id).await.map_err(fail)?;
+        let mut counts: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        for task in &tasks {
+            *counts.entry(task.state.clone()).or_default() += 1;
         }
+        sections.push(ReportSection {
+            title: "Plan".into(),
+            lines: vec![
+                format!(
+                    "Version {} (approved: {})",
+                    version.version,
+                    version.approved_at.is_some()
+                ),
+                format!("Tasks: {}", tasks.len()),
+                counts
+                    .into_iter()
+                    .map(|(state, count)| format!("{state}: {count}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ],
+        });
     }
 
     let conversions = state.db.conversion_list(&run.id).await.map_err(fail)?;

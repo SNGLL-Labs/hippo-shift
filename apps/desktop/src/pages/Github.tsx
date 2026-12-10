@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Copy, Download, Github, RefreshCw, Unplug } from "lucide-react";
+import { Copy, Download, GitFork, RefreshCw, Unplug } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -133,7 +133,7 @@ export default function GithubPage() {
             </Button>
           ) : (
             <Button onClick={() => start.mutate()} busy={start.isPending}>
-              <Github className="h-4 w-4" /> Connect GitHub
+              <GitFork className="h-4 w-4" /> Connect GitHub
             </Button>
           )
         }
@@ -279,7 +279,7 @@ export default function GithubPage() {
             <p className="text-xs text-[var(--muted)]">Requested scopes: {device.scopes}</p>
             <Badge tone={deviceStatus === "failed" ? "bad" : "info"}>{deviceStatus.replaceAll("_", " ")}</Badge>
             <Button variant="ghost" onClick={() => void openUrl(device.verification_uri)}>
-              <Github className="h-4 w-4" /> Open GitHub
+              <GitFork className="h-4 w-4" /> Open GitHub
             </Button>
           </div>
         ) : null}

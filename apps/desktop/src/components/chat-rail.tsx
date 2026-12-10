@@ -1,4 +1,4 @@
-﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Camera, FileText, Image as ImageIcon, MessageSquare, Paperclip, Plus, Send, Trash2, X } from "lucide-react";
@@ -26,6 +26,7 @@ export function ChatRail() {
   const [width, setWidth] = useState(() => Number(localStorage.getItem(WIDTH_KEY)) || 380);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [engineKind, setEngineKind] = useState<"provider" | "agent">("provider");
+  const [strategy, setStrategy] = useState("single");
   const [mode, setMode] = useState("ask");
   const [agentKind, setAgentKind] = useState("opencode");
   const [draft, setDraft] = useState("");
@@ -36,6 +37,9 @@ export function ChatRail() {
   const [streaming, setStreaming] = useState("");
   const dragging = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  const subagents = useQuery({ queryKey: ["subagents"], queryFn: api.subagentsGet });
+  const canUseMulti = Boolean(subagents.data?.enabled && subagents.data.agents.length);
 
   const conversations = useQuery({
     queryKey: ["chat", "conversations", projectId],
@@ -81,6 +85,7 @@ export function ChatRail() {
         title: t("chat.newChat"),
         mode,
         engineKind,
+        strategy,
         agentKind: engineKind === "agent" ? agentKind : null,
       }),
     onSuccess: (conversation) => {
@@ -143,6 +148,7 @@ export function ChatRail() {
           title: t("chat.newChat"),
           mode,
           engineKind,
+          strategy,
           agentKind: engineKind === "agent" ? agentKind : null,
         });
         conversationId = conversation.id;
@@ -214,6 +220,7 @@ export function ChatRail() {
         title,
         conversation.mode,
         conversation.engine_kind,
+        conversation.strategy,
         conversation.agent_kind,
       );
     },
@@ -413,6 +420,7 @@ export function ChatRail() {
                 current.title,
                 value,
                 current.engine_kind,
+                current.strategy,
                 current.agent_kind,
               ).then(() => queryClient.invalidateQueries({ queryKey: ["chat"] }));
             }}
@@ -420,7 +428,8 @@ export function ChatRail() {
           >
             <option value="ask">{t("chat.ask")}</option>
             <option value="plan">{t("chat.plan")}</option>
-            <option value="orchestrate">{t("chat.orchestrate")}</option>`r`n            <option value="build">{t("chat.build")}</option>
+            <option value="orchestrate">{t("chat.orchestrate")}</option>
+            <option value="build">{t("chat.build")}</option>
           </select>
           <select
             value={current?.engine_kind ?? engineKind}
@@ -436,6 +445,7 @@ export function ChatRail() {
                   current.title,
                   current.mode,
                   value,
+                  current.strategy,
                   value === "agent" ? current.agent_kind ?? agentKind : null,
                 )
                 .then(() => queryClient.invalidateQueries({ queryKey: ["chat"] }));
@@ -446,7 +456,32 @@ export function ChatRail() {
             <option value="provider">{t("chat.provider")}</option>
             <option value="agent">{t("chat.agent")}</option>
           </select>
-          {(current?.engine_kind ?? engineKind) === "agent" ? (
+          {canUseMulti && (current?.engine_kind ?? engineKind) === "provider" ? (
+            <select
+              value={current?.strategy ?? strategy}
+              onChange={(event) => {
+                const value = event.target.value;
+                setStrategy(value);
+                if (!current) return;
+                void api
+                  .chatConversationUpdate(
+                    current.id,
+                    current.title,
+                    current.mode,
+                    current.engine_kind,
+                    value,
+                    current.agent_kind,
+                  )
+                  .then(() => queryClient.invalidateQueries({ queryKey: ["chat"] }));
+              }}
+              className="rounded border border-[var(--edge)] bg-[var(--bg)] px-2 py-1 text-xs"
+              aria-label="AI strategy"
+              title="Single uses the main route; multi uses the configured sub-agents as fallbacks"
+            >
+              <option value="single">1 agent</option>
+              <option value="multi">Multi-agent</option>
+            </select>
+          ) : null}          {(current?.engine_kind ?? engineKind) === "agent" ? (
             <select
               value={current?.agent_kind ?? agentKind}
               onChange={(event) => {
@@ -459,6 +494,7 @@ export function ChatRail() {
                     current.title,
                     current.mode,
                     "agent",
+                    current.strategy,
                     value,
                   )
                   .then(() => queryClient.invalidateQueries({ queryKey: ["chat"] }));

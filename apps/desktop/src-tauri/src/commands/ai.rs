@@ -4,7 +4,8 @@ use forge_ai::client::ProviderClient;
 use forge_ai::provider::{ProviderKind, default_base_url};
 use forge_core::domain::ModelPurpose;
 use forge_core::ids::new_id;
-use forge_storage::models::{AgentRow, ProviderModelRow, ProviderRow};
+use forge_storage::models::{AgentRow, AiSubagentRow, ProviderModelRow, ProviderRow};
+use serde::Serialize;
 use tauri::State;
 
 use crate::{
@@ -227,16 +228,150 @@ pub async fn provider_delete(
     Ok(())
 }
 
+#[derive(Debug, Serialize)]
+pub struct SubagentsState {
+    pub enabled: bool,
+    pub agents: Vec<AiSubagentRow>,
+}
+
+#[tauri::command]
+pub async fn subagents_get(state: State<'_, AppState>) -> Result<SubagentsState, String> {
+    Ok(SubagentsState {
+        enabled: state.db.ai_subagents_enabled().await.map_err(fail)?,
+        agents: state.db.ai_subagents_list().await.map_err(fail)?,
+    })
+}
+
+#[tauri::command]
+pub async fn subagents_set_enabled(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<SubagentsState, String> {
+    state
+        .db
+        .ai_subagents_set_enabled(enabled)
+        .await
+        .map_err(fail)?;
+    subagents_get(state).await
+}
+
+async fn check_subagent_target(
+    state: &AppState,
+    provider_id: &str,
+    model_id: &str,
+) -> Result<(), String> {
+    let provider = state
+        .db
+        .provider_get(provider_id)
+        .await
+        .map_err(fail)?
+        .ok_or_else(|| "provider not found".to_string())?;
+    if !provider.enabled {
+        return Err("the selected provider is disabled".to_string());
+    }
+    let models = state
+        .db
+        .provider_models_list(provider_id)
+        .await
+        .map_err(fail)?;
+    if !models
+        .iter()
+        .any(|row| row.available && row.model_id == model_id)
+    {
+        return Err("load the provider models first and pick one from the list".to_string());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn subagent_create(
+    state: State<'_, AppState>,
+    name: String,
+    role: String,
+    provider_id: String,
+    model_id: String,
+    system_prompt: Option<String>,
+) -> Result<AiSubagentRow, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("give the sub-agent a name".to_string());
+    }
+    check_subagent_target(&state, &provider_id, &model_id).await?;
+    let role = if role.trim().is_empty() {
+        "reviewer"
+    } else {
+        role.trim()
+    };
+    state
+        .db
+        .ai_subagent_create(
+            name,
+            role,
+            &provider_id,
+            &model_id,
+            system_prompt.as_deref(),
+        )
+        .await
+        .map_err(fail)
+}
+
+#[tauri::command]
+pub async fn subagent_update(
+    state: State<'_, AppState>,
+    subagent_id: String,
+    name: String,
+    role: String,
+    provider_id: String,
+    model_id: String,
+    system_prompt: Option<String>,
+    enabled: bool,
+) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("give the sub-agent a name".to_string());
+    }
+    check_subagent_target(&state, &provider_id, &model_id).await?;
+    let role = if role.trim().is_empty() {
+        "reviewer"
+    } else {
+        role.trim()
+    };
+    state
+        .db
+        .ai_subagent_update(
+            &subagent_id,
+            name,
+            role,
+            &provider_id,
+            &model_id,
+            system_prompt.as_deref(),
+            enabled,
+        )
+        .await
+        .map_err(fail)
+}
+
+#[tauri::command]
+pub async fn subagent_delete(
+    state: State<'_, AppState>,
+    subagent_id: String,
+) -> Result<(), String> {
+    state
+        .db
+        .ai_subagent_delete(&subagent_id)
+        .await
+        .map_err(fail)
+}
 #[tauri::command]
 pub async fn agents_list(state: State<'_, AppState>) -> Result<Vec<AgentRow>, String> {
     state.db.agent_list().await.map_err(fail)
 }
 
 pub async fn agent_program(state: &AppState, kind: &str) -> Option<String> {
-    if let Ok(Some(row)) = state.db.agent_path_get(kind).await {
-        if !row.path.trim().is_empty() {
-            return Some(row.path);
-        }
+    if let Ok(Some(row)) = state.db.agent_path_get(kind).await
+        && !row.path.trim().is_empty()
+    {
+        return Some(row.path);
     }
     let env = match kind {
         "opencode" => std::env::var("HIPPO_OPENCODE_BIN").ok(),

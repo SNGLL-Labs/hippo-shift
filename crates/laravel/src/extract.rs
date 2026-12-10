@@ -6,6 +6,7 @@ use std::{
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use tree_sitter::{Node, Parser};
 
 use forge_core::Result;
 
@@ -240,10 +241,254 @@ fn middleware_of(line: &str) -> Vec<String> {
         .map(|captures| vec![captures[1].to_string()])
         .unwrap_or_default()
 }
+fn node_text<'a>(node: Node<'_>, source: &'a str) -> &'a str {
+    &source[node.byte_range()]
+}
+
+fn call_name<'a>(node: Node<'_>, source: &'a str) -> Option<&'a str> {
+    node.child_by_field_name("name")
+        .map(|name| node_text(name, source))
+}
+
+fn call_scope<'a>(node: Node<'_>, source: &'a str) -> Option<&'a str> {
+    node.child_by_field_name("scope")
+        .map(|scope| node_text(scope, source))
+}
+
+fn first_argument<'tree>(node: Node<'tree>, _source: &str) -> Option<Node<'tree>> {
+    let arguments = node.child_by_field_name("arguments")?;
+    let mut cursor = arguments.walk();
+    arguments
+        .named_children(&mut cursor)
+        .find(|child| child.kind() == "argument")
+}
+
+fn first_string(node: Node<'_>, source: &str) -> Option<String> {
+    if node.kind() == "string_content" {
+        return Some(node_text(node, source).to_string());
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        if let Some(value) = first_string(child, source) {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn all_strings(node: Node<'_>, source: &str, out: &mut Vec<String>) {
+    if node.kind() == "string_content" {
+        out.push(node_text(node, source).to_string());
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        all_strings(child, source, out);
+    }
+}
+
+fn call_strings(node: Node<'_>, source: &str) -> Vec<String> {
+    let mut values = Vec::new();
+    if let Some(arguments) = node.child_by_field_name("arguments") {
+        all_strings(arguments, source, &mut values);
+    }
+    values
+}
+
+fn chain_context<'a>(mut node: Node<'a>, source: &str) -> (Vec<String>, Vec<String>) {
+    let mut prefixes = Vec::new();
+    let mut middleware = Vec::new();
+    loop {
+        match node.kind() {
+            "member_call_expression" => {
+                if let Some(name) = call_name(node, source) {
+                    match name {
+                        "prefix" => {
+                            if let Some(value) = call_strings(node, source).into_iter().next() {
+                                prefixes.push(value);
+                            }
+                        }
+                        "middleware" => middleware.extend(call_strings(node, source)),
+                        _ => {}
+                    }
+                }
+                let Some(object) = node.child_by_field_name("object") else {
+                    break;
+                };
+                node = object;
+            }
+            "scoped_call_expression" => {
+                if let Some(name) = call_name(node, source) {
+                    match name {
+                        "prefix" => {
+                            if let Some(value) = call_strings(node, source).into_iter().next() {
+                                prefixes.push(value);
+                            }
+                        }
+                        "middleware" => middleware.extend(call_strings(node, source)),
+                        _ => {}
+                    }
+                }
+                break;
+            }
+            _ => break,
+        }
+    }
+    (prefixes, middleware)
+}
+
+fn route_context(node: Node<'_>, source: &str) -> (Vec<String>, Vec<String>) {
+    let mut prefixes = Vec::new();
+    let mut middleware = Vec::new();
+    let mut current = node;
+    while let Some(parent) = current.parent() {
+        if parent.kind() == "member_call_expression" {
+            match call_name(parent, source) {
+                Some("middleware") => middleware.extend(call_strings(parent, source)),
+                Some("prefix") => {
+                    if let Some(value) = call_strings(parent, source).into_iter().next() {
+                        prefixes.push(value);
+                    }
+                }
+                Some("group") => {
+                    if let Some(object) = parent.child_by_field_name("object") {
+                        let (group_prefixes, group_middleware) = chain_context(object, source);
+                        prefixes.extend(group_prefixes);
+                        middleware.extend(group_middleware);
+                    }
+                }
+                _ => {}
+            }
+        }
+        current = parent;
+    }
+    prefixes.reverse();
+    middleware.reverse();
+    (prefixes, middleware)
+}
+
+fn joined_path(prefixes: &[String], path: &str) -> String {
+    let mut parts: Vec<String> = prefixes
+        .iter()
+        .map(|value| value.trim_matches('/').to_string())
+        .filter(|value| !value.is_empty())
+        .collect();
+    let route = path.trim_matches('/');
+    if !route.is_empty() {
+        parts.push(route.to_string());
+    }
+    if parts.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}", parts.join("/"))
+    }
+}
+
+fn route_handler(node: Node<'_>, source: &str) -> Option<String> {
+    let arguments = node.child_by_field_name("arguments")?;
+    let mut cursor = arguments.walk();
+    let argument = arguments
+        .named_children(&mut cursor)
+        .filter(|child| child.kind() == "argument")
+        .nth(1)?;
+    handler_of(node_text(argument, source))
+}
+
+fn routes_ast(relative_text: &str, text: &str) -> Option<Vec<RouteInfo>> {
+    let mut parser = Parser::new();
+    if parser
+        .set_language(&tree_sitter_php::LANGUAGE_PHP.into())
+        .is_err()
+    {
+        return None;
+    }
+    let tree = parser.parse(text, None)?;
+    if tree.root_node().has_error() {
+        return None;
+    }
+    let mut found = Vec::new();
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        if node.kind() == "scoped_call_expression" {
+            let scope = call_scope(node, text).unwrap_or_default();
+            let name = call_name(node, text).unwrap_or_default();
+            if scope.trim_start_matches('\\') == "Route" {
+                let (prefixes, mut middleware) = route_context(node, text);
+                middleware.dedup();
+                if name.eq_ignore_ascii_case("apiResource") || name.eq_ignore_ascii_case("resource")
+                {
+                    if let Some(base_arg) = first_argument(node, text)
+                        && let Some(base) = first_string(base_arg, text)
+                    {
+                        let base = joined_path(&prefixes, &base);
+                        let controller = node
+                            .child_by_field_name("arguments")
+                            .and_then(|arguments| {
+                                let mut cursor = arguments.walk();
+                                arguments
+                                    .named_children(&mut cursor)
+                                    .filter(|child| child.kind() == "argument")
+                                    .nth(1)
+                            })
+                            .map(|argument| {
+                                node_text(argument, text)
+                                    .trim_start_matches('\\')
+                                    .trim_end_matches("::class")
+                                    .trim()
+                                    .to_string()
+                            })
+                            .unwrap_or_default();
+                        for (method, suffix, action) in [
+                            ("GET", "", "index"),
+                            ("POST", "", "store"),
+                            ("GET", "/{id}", "show"),
+                            ("PUT", "/{id}", "update"),
+                            ("PATCH", "/{id}", "update"),
+                            ("DELETE", "/{id}", "destroy"),
+                        ] {
+                            found.push(RouteInfo {
+                                method: method.to_string(),
+                                path: format!("{base}{suffix}"),
+                                handler: if controller.is_empty() {
+                                    None
+                                } else {
+                                    Some(format!("{controller}@{action}"))
+                                },
+                                middleware: middleware.clone(),
+                                source: relative_text.to_string(),
+                                line: node.start_position().row as u32 + 1,
+                                confidence: 0.98,
+                            });
+                        }
+                    }
+                } else if matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "get" | "post" | "put" | "patch" | "delete" | "options" | "any"
+                ) && let Some(path_arg) = first_argument(node, text)
+                    && let Some(path) = first_string(path_arg, text)
+                {
+                    found.push(RouteInfo {
+                        method: name.to_ascii_uppercase(),
+                        path: joined_path(&prefixes, &path),
+                        handler: route_handler(node, text),
+                        middleware,
+                        source: relative_text.to_string(),
+                        line: node.start_position().row as u32 + 1,
+                        confidence: 0.98,
+                    });
+                }
+            }
+        }
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            stack.push(child);
+        }
+    }
+    Some(found)
+}
 
 pub fn routes(root: &Path) -> Result<Vec<RouteInfo>> {
     let mut found = Vec::new();
-
     for relative in walk_files(root)? {
         let relative_text = relative.to_string_lossy().replace('\\', "/");
         if !relative_text.starts_with("routes/") || !relative_text.ends_with(".php") {
@@ -252,56 +497,63 @@ pub fn routes(root: &Path) -> Result<Vec<RouteInfo>> {
         let Some(text) = read_text(root, &relative)? else {
             continue;
         };
+        if let Some(mut ast_routes) = routes_ast(&relative_text, &text) {
+            found.append(&mut ast_routes);
+        } else {
+            found.extend(routes_regex_file(&relative_text, &text));
+        }
+    }
+    Ok(found)
+}
 
-        for line_match in text.lines().enumerate() {
-            let (index, line) = line_match;
-            if !line.contains("Route::") {
-                continue;
-            }
+fn routes_regex_file(relative_text: &str, text: &str) -> Vec<RouteInfo> {
+    let mut found = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        if !line.contains("Route::") {
+            continue;
+        }
 
-            if let Some(captures) = ROUTE_CALL.captures(line) {
-                let method = captures[1].to_uppercase();
-                let path = format!("/{}", captures[2].trim_start_matches('/'));
+        if let Some(captures) = ROUTE_CALL.captures(line) {
+            let method = captures[1].to_uppercase();
+            let path = format!("/{}", captures[2].trim_start_matches('/'));
+            found.push(RouteInfo {
+                method,
+                path,
+                handler: handler_of(&captures[3]),
+                middleware: middleware_of(line),
+                source: relative_text.to_string(),
+                line: index as u32 + 1,
+                confidence: 0.9,
+            });
+            continue;
+        }
+
+        if let Some(captures) = ROUTE_RESOURCE.captures(line) {
+            let controller = &captures[3];
+            let base = format!("/{}", captures[2].trim_start_matches('/'));
+            let base = base.trim_end_matches('/').to_string();
+            let middleware = middleware_of(line);
+            for (method, suffix, action) in [
+                ("GET", "", "index"),
+                ("POST", "", "store"),
+                ("GET", "/{id}", "show"),
+                ("PUT", "/{id}", "update"),
+                ("PATCH", "/{id}", "update"),
+                ("DELETE", "/{id}", "destroy"),
+            ] {
                 found.push(RouteInfo {
-                    method,
-                    path,
-                    handler: handler_of(&captures[3]),
-                    middleware: middleware_of(line),
-                    source: relative_text.clone(),
+                    method: method.to_string(),
+                    path: format!("{base}{suffix}"),
+                    handler: Some(format!("{controller}@{action}")),
+                    middleware: middleware.clone(),
+                    source: relative_text.to_string(),
                     line: index as u32 + 1,
-                    confidence: 0.9,
+                    confidence: 0.85,
                 });
-                continue;
-            }
-
-            if let Some(captures) = ROUTE_RESOURCE.captures(line) {
-                let controller = &captures[3];
-                let base = format!("/{}", captures[2].trim_start_matches('/'));
-                let base = base.trim_end_matches('/').to_string();
-                let middleware = middleware_of(line);
-                for (method, suffix, action) in [
-                    ("GET", "", "index"),
-                    ("POST", "", "store"),
-                    ("GET", "/{id}", "show"),
-                    ("PUT", "/{id}", "update"),
-                    ("PATCH", "/{id}", "update"),
-                    ("DELETE", "/{id}", "destroy"),
-                ] {
-                    found.push(RouteInfo {
-                        method: method.to_string(),
-                        path: format!("{base}{suffix}"),
-                        handler: Some(format!("{controller}@{action}")),
-                        middleware: middleware.clone(),
-                        source: relative_text.clone(),
-                        line: index as u32 + 1,
-                        confidence: 0.85,
-                    });
-                }
             }
         }
     }
-
-    Ok(found)
+    found
 }
 
 fn php_files_under(root: &Path, prefix: &str) -> Result<Vec<(PathBuf, String)>> {
@@ -496,6 +748,9 @@ mod tests {
 Route::get('/posts/{post}', [PostController::class, 'show'])->middleware(['auth:sanctum']);
 Route::post('/posts', [PostController::class, 'store']);
 Route::apiResource('comments', CommentController::class);
+Route::prefix('admin')->middleware(['auth'])->group(function () {
+    Route::get('/stats', [StatsController::class, 'index']);
+});
 "#,
         )
         .expect("routes");
@@ -571,6 +826,9 @@ Schema::create('blog_posts', function (Blueprint $table) {
                 .iter()
                 .any(|route| route.method == "DELETE" && route.path == "/comments/{id}")
         );
+        assert!(routes.iter().any(|route| route.method == "GET"
+            && route.path == "/admin/stats"
+            && route.middleware.contains(&"auth".to_string())));
     }
 
     #[test]

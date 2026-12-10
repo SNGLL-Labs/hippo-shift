@@ -7,16 +7,16 @@ Status legend:
 - **Not started**: no implementation yet.
 - **Not verified**: code exists but the end-to-end result was not proven here.
 
-Last reviewed: 2026-12-07.
+Last reviewed: 2026-12-09.
 
 ## Now — harden what exists
 
 | Item | Status | Evidence / gap |
 | --- | --- | --- |
-| CI green on Windows, macOS and Linux | Not verified | Workflows exist but have not run on GitHub. Local Windows gates pass. |
-| Replace structural PHP extractor with `tree-sitter-php` | Not started | The structural extractor in `forge-laravel` is still the one in use. |
+| CI green on Windows, macOS and Linux | Delivered | `v0.1.1` release run 47988484505 passed frontend, Rust verification on Windows/macOS/Linux, packaging and integrity. |
+| Replace structural PHP extractor with `tree-sitter-php` | Partial | Route extraction now uses the PHP tree-sitter grammar, including grouped prefixes and middleware; model/request/migration extraction still uses the structural scanner. |
 | Scaffold generated Rust project so `cargo check` runs | Delivered | Conversion now creates a minimal 0.2.0 project (`Cargo.toml`, app, routes, handlers) when the target has no Cargo.toml. A generated project was checked with `cargo check` against laravel-rust 0.2.0. |
-| Synthetic target profiles for 0.3.0 | Not started | Only the pinned `0.2.0` profile exists. |
+| Synthetic target profiles for 0.3.0 | Delivered | `target-profiles/laravel-rust/0.3.0.toml` is loaded through `TargetProfile::embedded_for`; it is explicitly marked synthetic and unverified. |
 
 ## G — Conversation engine
 
@@ -31,7 +31,7 @@ without resetting the module are not complete.
 
 ## I — Progress and recovery
 
-**Partial.** Plan weights, task states, progress, paused/running runs, startup marking of interrupted runs and run resume exist. Conversion checkpoints snapshot every overwritten file, record files the conversion creates, list checkpoints and revert an approved conversion while preserving scaffold files. Automatic checkpoints per task, revert task/phase/run and checkpoint verification beyond the conversion scope are not implemented.
+**Partial.** Plan weights, task states, progress, paused/running runs, startup marking of interrupted runs and run resume exist. Conversion now creates one checkpoint per written draft, lists them in Workspace and restores a selected task while preserving scaffold files. Revert of a whole phase/run and checkpoint hash verification remain.
 
 ## J — Validation engine
 
@@ -39,11 +39,11 @@ without resetting the module are not complete.
 
 ## K — Flutter API compatibility
 
-**Delivered for structural Dart clients.** A read-only scanner extracts `http`, Dio and `http.Request` calls from `.dart` files, classes as services, base URLs, interpolated path parameters, auth markers and refresh-token flows. Calls map to stored Laravel endpoints and optionally to generated Rust routes, normalizing `/api` and matching parameter segments. The UI shows services, unmatched calls, refresh flows and a copyable Dart smoke contract test. Remaining: replace the regex extractor with `tree-sitter-dart`, model refresh behavior semantically, assert payload schemas, and write generated tests into a project only after approval. No Flutter project is modified automatically.
+**Delivered for structural Dart clients.** A read-only `tree-sitter-dart` scanner extracts `http`, Dio and `http.Request` calls, services, base URLs, path parameters, auth markers, refresh-token flows and request body field names. Calls map to stored Laravel endpoints and optionally to generated Rust routes. The UI shows services, unmatched calls, payload fields, refresh flows and a copyable Dart smoke contract test. Remaining: semantic refresh modeling, payload schema assertions and writing tests into a project only after approval. No Flutter project is modified automatically.
 
 ## L — Security, reporting, distribution
 
-**Delivered locally, release pending.** SQLite audit trail, scoped approvals, updater signature verification, native PDF reports and manifest-only plugin validation exist. A debug Windows installer contained both binaries. Signed installers, real CI runs and macOS/Linux installers still require external credentials.
+**Delivered for release integrity.** SQLite audit trail, scoped approvals, updater signature verification, native PDF reports and manifest-only plugin validation exist. `v0.1.1` published Windows, macOS and Linux installers plus a Sigstore-signed SHA-256 manifest; 6/6 hashes and the exact workflow identity were verified. Authenticode and macOS notarization still require external credentials.
 
 ## Delivered in Prompt 02
 
@@ -68,8 +68,8 @@ without resetting the module are not complete.
 ## Next
 
 1. Verify Kilo and Claude/Codex ACP sessions with real authenticated CLIs; add custom CLI profiles.
-2. Finish Plan/Orchestrate/Build mode policy with per-mode permissions.
-3. Extend Spanish phrase coverage to remaining long-form prose and run E2E on a real project.
+2. ~~Finish Plan/Orchestrate/Build mode policy with per-mode permissions.~~ Delivered: mode is validated and each command requires its matching mode.
+3. Extend Spanish phrase coverage to remaining long-form prose and run E2E on a real project. The sidebar is now grouped by Analyze, Convert, Git & GitHub, AI and Local with explanations.
 4. Deepen semantic converter bodies/payloads and generated Flutter payload tests.
 5. Verify signed installers in CI; the MCP sidecar is bundled.
 6. Verify Studio Local dump-with-create restore and add role grants editing. Engine/version selection, create, connection URL copy, start/stop, logs, delete-with-volume, database/user creation and listing, SQL backups and restore-into-current-database were delivered; role editing and full recreate verification remain.

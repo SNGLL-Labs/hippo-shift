@@ -1,17 +1,34 @@
-﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RadioTower } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus, RadioTower, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "../components/layout";
-import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Spinner, Table, Td } from "../components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  Empty,
+  ErrorBox,
+  Field,
+  Input,
+  Modal,
+  Select,
+  Spinner,
+  Table,
+  Td,
+  Textarea,
+} from "../components/ui";
 import { formatDate, titleCase } from "../lib/format";
-import { api } from "../lib/ipc";
+import { api, type AiSubagent } from "../lib/ipc";
 
 export default function Agents() {
   const queryClient = useQueryClient();
   const agents = useQuery({ queryKey: ["agents"], queryFn: api.agents });
   const paths = useQuery({ queryKey: ["agent-paths"], queryFn: api.agentPaths });
+  const providers = useQuery({ queryKey: ["providers"], queryFn: api.providers });
+  const subagents = useQuery({ queryKey: ["subagents"], queryFn: api.subagentsGet });
+  const [subagentOpen, setSubagentOpen] = useState(false);
   const [openPath, setOpenPath] = useState("");
   const [kiloPath, setKiloPath] = useState("");
   const [claudePath, setClaudePath] = useState("");
@@ -40,6 +57,22 @@ export default function Agents() {
       const acp = list.filter((agent) => agent.acp_supported).length;
       toast.success(`Probed ${list.length} agents · ${acp} speak ACP`);
       void queryClient.invalidateQueries({ queryKey: ["agents"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  const toggleSubagents = useMutation({
+    mutationFn: (enabled: boolean) => api.subagentsSetEnabled(enabled),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["subagents"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const removeSubagent = useMutation({
+    mutationFn: (subagentId: string) => api.subagentDelete(subagentId),
+    onSuccess: () => {
+      toast.success("Sub-agent removed");
+      void queryClient.invalidateQueries({ queryKey: ["subagents"] });
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -161,6 +194,90 @@ export default function Agents() {
         )}
       </Card>
 
+      <Card
+        title="Sub-agents"
+        subtitle="Optional fallback and specialist routes. They are configured separately from the main provider route and run in order when a multi-agent task or chat is selected."
+        actions={
+          <div className="flex items-center gap-2">
+            <Badge tone={subagents.data?.enabled ? "ok" : "neutral"}>
+              {subagents.data?.enabled ? "enabled" : "disabled"}
+            </Badge>
+            <Button
+              size="sm"
+              variant="subtle"
+              busy={toggleSubagents.isPending}
+              onClick={() => toggleSubagents.mutate(!subagents.data?.enabled)}
+            >
+              {subagents.data?.enabled ? "Disable" : "Enable"}
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => setSubagentOpen(true)}
+              disabled={!subagents.data?.enabled}
+            >
+              <Plus className="h-4 w-4" /> Add sub-agent
+            </Button>
+          </div>
+        }
+      >
+        <ErrorBox error={subagents.error ?? toggleSubagents.error ?? removeSubagent.error} />
+        {subagents.isLoading ? <Spinner /> : null}
+        {subagents.data && subagents.data.agents.length === 0 ? (
+          <Empty
+            title="No sub-agents"
+            hint="Enable sub-agents and add at least one provider/model route. Multi-agent tasks and chats will try them in order."
+          />
+        ) : (
+          <Table head={["Name", "Role", "Route", "Status", ""]}>
+            {(subagents.data?.agents ?? []).map((agent: AiSubagent) => {
+              const provider = providers.data?.find((item) => item.id === agent.provider_id);
+              return (
+                <tr key={agent.id}>
+                  <Td className="font-medium">{agent.name}</Td>
+                  <Td><Badge tone="neutral">{agent.role}</Badge></Td>
+                  <Td className="mono text-xs text-[var(--muted)]">
+                    {provider?.label ?? agent.provider_id} / {agent.model_id}
+                  </Td>
+                  <Td>
+                    <Badge tone={agent.enabled ? "ok" : "neutral"}>
+                      {agent.enabled ? "active" : "paused"}
+                    </Badge>
+                  </Td>
+                  <Td>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        if (window.confirm(`Remove ${agent.name}?`)) removeSubagent.mutate(agent.id);
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </Td>
+                </tr>
+              );
+            })}
+          </Table>
+        )}
+      </Card>
+
+      <Modal
+        open={subagentOpen}
+        title="Add sub-agent"
+        onClose={() => setSubagentOpen(false)}
+      >
+        <SubagentForm
+          providers={(providers.data ?? []).map((provider) => ({
+            id: provider.id,
+            label: provider.label,
+          }))}
+          onDone={() => {
+            setSubagentOpen(false);
+            void queryClient.invalidateQueries({ queryKey: ["subagents"] });
+          }}
+        />
+      </Modal>
+
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card title="Permission policy">
           <ul className="space-y-2 text-xs text-[var(--muted)]">
@@ -194,5 +311,105 @@ export default function Agents() {
     </>
   );
 }
+function SubagentForm({
+  providers,
+  onDone,
+}: {
+  providers: { id: string; label: string }[];
+  onDone: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("reviewer");
+  const [providerId, setProviderId] = useState(providers[0]?.id ?? "");
+  const [modelId, setModelId] = useState("");
+  const [systemPrompt, setSystemPrompt] = useState("");
+  const models = useQuery({
+    queryKey: ["provider-models", providerId],
+    queryFn: () => api.providerModels(providerId),
+    enabled: Boolean(providerId),
+  });
+  useEffect(() => {
+    setModelId((current) => current || models.data?.[0]?.model_id || "");
+  }, [models.data]);
+  const create = useMutation({
+    mutationFn: () =>
+      api.subagentCreate({
+        name,
+        role,
+        providerId,
+        modelId,
+        systemPrompt: systemPrompt || null,
+      }),
+    onSuccess: () => {
+      toast.success("Sub-agent added");
+      onDone();
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
 
+  if (providers.length === 0) {
+    return (
+      <p className="text-sm text-[var(--muted)]">
+        Add an AI provider and load its models before creating a sub-agent.
+      </p>
+    );
+  }
 
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 md:grid-cols-2">
+        <Field label="Name">
+          <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Reviewer" />
+        </Field>
+        <Field label="Role" hint="A short label used in the task and chat UI">
+          <Input value={role} onChange={(event) => setRole(event.target.value)} placeholder="reviewer" />
+        </Field>
+        <Field label="Provider">
+          <Select
+            value={providerId}
+            onChange={(event) => {
+              setProviderId(event.target.value);
+              setModelId("");
+            }}
+          >
+            {providers.map((provider) => (
+              <option key={provider.id} value={provider.id}>
+                {provider.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Model">
+          <Select value={modelId} onChange={(event) => setModelId(event.target.value)}>
+            {(models.data ?? []).map((model) => (
+              <option key={model.model_id} value={model.model_id}>
+                {model.model_id}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <Field label="System prompt" hint="Optional specialist instruction prepended to this sub-agent call">
+        <Textarea
+          rows={3}
+          value={systemPrompt}
+          onChange={(event) => setSystemPrompt(event.target.value)}
+          placeholder="You review Laravel-to-Rust conversions for correctness and missing validation."
+        />
+      </Field>
+      <ErrorBox error={models.error ?? create.error} />
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button
+          busy={create.isPending}
+          disabled={!name.trim() || !providerId || !modelId}
+          onClick={() => create.mutate()}
+        >
+          Add sub-agent
+        </Button>
+      </div>
+    </div>
+  );
+}

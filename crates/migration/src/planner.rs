@@ -357,10 +357,10 @@ fn controller_phase(
 ) -> PlanPhase {
     let mut controllers: BTreeSet<String> = BTreeSet::new();
     for route in &analysis.routes {
-        if let Some(handler) = &route.handler {
-            if let Some((controller, _)) = handler.split_once('@') {
-                controllers.insert(controller.to_string());
-            }
+        if let Some(handler) = &route.handler
+            && let Some((controller, _)) = handler.split_once('@')
+        {
+            controllers.insert(controller.to_string());
         }
     }
 

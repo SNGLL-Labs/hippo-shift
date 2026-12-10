@@ -1,4 +1,4 @@
-﻿import { useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowUpCircle,
   Brain,
@@ -7,8 +7,8 @@ import {
   FlaskConical,
   FolderKanban,
   GitBranch,
+  GitFork,
   GitPullRequest,
-  Github,
   History,
   LayoutDashboard,
   Map,
@@ -45,22 +45,34 @@ const NAV_GROUPS = [
     ],
   },
   {
-    key: "migration",
+    key: "analysis",
     items: [
       { to: "/analysis", key: "analysis", icon: Search },
-      { to: "/planner", key: "planner", icon: Map },
-      { to: "/workspace", key: "workspace", icon: Code2 },
-      { to: "/validation", key: "validation", icon: FlaskConical },
       { to: "/compatibility", key: "compatibility", icon: Smartphone },
     ],
   },
   {
-    key: "code",
+    key: "conversion",
     items: [
+      { to: "/planner", key: "planner", icon: Map },
+      { to: "/workspace", key: "workspace", icon: Code2 },
+      { to: "/validation", key: "validation", icon: FlaskConical },
+      { to: "/history", key: "history", icon: History },
+      { to: "/reports", key: "reports", icon: FileText },
+    ],
+  },
+  {
+    key: "git",
+    items: [
+      { to: "/github", key: "github", icon: GitFork },
       { to: "/source-control", key: "sourceControl", icon: Code2 },
       { to: "/branches", key: "branches", icon: GitBranch },
       { to: "/pulls", key: "pulls", icon: GitPullRequest },
-      { to: "/github", key: "github", icon: Github },
+    ],
+  },
+  {
+    key: "ai",
+    items: [
       { to: "/providers", key: "providers", icon: Brain },
       { to: "/agents", key: "agents", icon: TerminalSquare },
       { to: "/skills", key: "skills", icon: Sparkles },
@@ -72,8 +84,6 @@ const NAV_GROUPS = [
     items: [
       { to: "/local", key: "local", icon: Server },
       { to: "/requirements", key: "requirements", icon: Wrench },
-      { to: "/history", key: "history", icon: History },
-      { to: "/reports", key: "reports", icon: FileText },
     ],
   },
 ];
@@ -120,8 +130,11 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav className="thin-scroll flex-1 overflow-y-auto px-2 pb-4" aria-label="Main">
           {NAV_GROUPS.map((group) => (
             <div key={group.key} className="mb-3">
-              <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--muted)]">
+              <p className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-widest text-[var(--muted)]">
                 {t(`nav.groups.${group.key}`)}
+              </p>
+              <p className="mb-1 px-2.5 text-[10px] leading-snug text-[var(--muted)]/80">
+                {t(`nav.groupHints.${group.key}`)}
               </p>
               {group.items.map((item) => {
                 const Icon = item.icon;

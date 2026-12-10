@@ -106,10 +106,10 @@ impl Supervisor {
                 spec.program.display()
             )));
         }
-        if let Some(cwd) = &spec.cwd {
-            if !cwd.exists() {
-                std::fs::create_dir_all(cwd)?;
-            }
+        if let Some(cwd) = &spec.cwd
+            && !cwd.exists()
+        {
+            std::fs::create_dir_all(cwd)?;
         }
         if let Some(parent) = spec.log_path.parent() {
             std::fs::create_dir_all(parent)?;

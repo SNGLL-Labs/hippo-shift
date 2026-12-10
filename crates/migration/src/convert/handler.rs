@@ -88,13 +88,13 @@ pub fn convert(
         ));
     }
 
-    if let Some(model) = model {
-        if model.fillable.is_empty() {
-            notes.push(
-                "the model has no fillable fields; `create!` must be reviewed before it can write"
-                    .to_string(),
-            );
-        }
+    if let Some(model) = model
+        && model.fillable.is_empty()
+    {
+        notes.push(
+            "the model has no fillable fields; `create!` must be reviewed before it can write"
+                .to_string(),
+        );
     }
 
     let mut contents = String::from("use laravel::prelude::*;\n");

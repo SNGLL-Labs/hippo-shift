@@ -16,6 +16,7 @@ use std::{
 use forge_core::{CoreError, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use tree_sitter::{Node, Parser};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FlutterCall {
@@ -29,6 +30,8 @@ pub struct FlutterCall {
     pub line: usize,
     pub auth: bool,
     pub refresh: bool,
+    #[serde(default)]
+    pub payload_fields: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -77,23 +80,9 @@ struct ScanOutput {
     files_scanned: usize,
 }
 
-static CLASS_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\bclass\s+([A-Za-z_]\w*)").expect("class regex"));
 static BASE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)(?:baseUrl|base_url|apiBaseUrl|api_base_url|apiUrl|api_url|API_URL)\s*[:=]\s*['"]([^'"]+)['"]"#)
         .expect("base regex")
-});
-static CALL_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?xs)\b(?P<client>[A-Za-z_]\w*)\s*\.\s*(?P<method>get|post|put|patch|delete)\s*(?:<[^>]*>)?\s*\((?P<args>[^;]{0,500})",
-    )
-    .expect("call regex")
-});
-static REQUEST_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r#"(?xs)Request\s*\(\s*['"](?P<method>GET|POST|PUT|PATCH|DELETE)['"]\s*,\s*(?P<args>[^;]{0,300})"#,
-    )
-    .expect("request regex")
 });
 static REFRESH_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(refreshToken|refresh_token|/auth/refresh|refresh token)")
@@ -139,6 +128,7 @@ fn scan(root: &Path) -> Result<ScanOutput> {
             base_urls.insert(value.clone());
         }
         let auth = AUTH_RE.is_match(&text);
+        let refresh = REFRESH_RE.is_match(&text);
 
         for capture in REFRESH_RE.captures_iter(&text) {
             let marker = capture[1].to_string();
@@ -150,71 +140,7 @@ fn scan(root: &Path) -> Result<ScanOutput> {
             });
         }
 
-        let classes: Vec<(usize, String)> = CLASS_RE
-            .captures_iter(&text)
-            .filter_map(|capture| Some((capture.get(0)?.start(), capture[1].to_string())))
-            .collect();
-
-        for capture in CALL_RE.captures_iter(&text) {
-            let Some(method) = capture.name("method").map(|m| m.as_str()) else {
-                continue;
-            };
-            let args = capture.name("args").map(|m| m.as_str()).unwrap_or_default();
-            let Some(raw_path) = first_quoted(args) else {
-                continue;
-            };
-            let offset = capture.get(0).map(|m| m.start()).unwrap_or(0);
-            let service = classes
-                .iter()
-                .rev()
-                .find(|(position, _)| *position <= offset)
-                .map(|(_, name)| name.clone());
-            let base_url = base_for(&raw_path, &file_bases);
-            calls.push(FlutterCall {
-                service,
-                method: method.to_ascii_uppercase(),
-                path: normalize_path(&raw_path, base_url.as_deref()),
-                raw_path,
-                base_url,
-                client: capture
-                    .name("client")
-                    .map(|m| m.as_str().to_string())
-                    .unwrap_or_default(),
-                file: relative.clone(),
-                line: line_at(&text, offset),
-                auth,
-                refresh: !refresh_flows.is_empty(),
-            });
-        }
-
-        for capture in REQUEST_RE.captures_iter(&text) {
-            let Some(method) = capture.name("method").map(|m| m.as_str()) else {
-                continue;
-            };
-            let args = capture.name("args").map(|m| m.as_str()).unwrap_or_default();
-            let Some(raw_path) = first_quoted(args) else {
-                continue;
-            };
-            let offset = capture.get(0).map(|m| m.start()).unwrap_or(0);
-            let service = classes
-                .iter()
-                .rev()
-                .find(|(position, _)| *position <= offset)
-                .map(|(_, name)| name.clone());
-            let base_url = base_for(&raw_path, &file_bases);
-            calls.push(FlutterCall {
-                service,
-                method: method.to_string(),
-                path: normalize_path(&raw_path, base_url.as_deref()),
-                raw_path,
-                base_url,
-                client: "Request".to_string(),
-                file: relative.clone(),
-                line: line_at(&text, offset),
-                auth,
-                refresh: !refresh_flows.is_empty(),
-            });
-        }
+        calls.extend(scan_calls(&text, &relative, &file_bases, auth, refresh));
     }
 
     calls.sort_by(|left, right| {
@@ -228,6 +154,189 @@ fn scan(root: &Path) -> Result<ScanOutput> {
     })
 }
 
+fn scan_calls(
+    text: &str,
+    relative: &str,
+    file_bases: &[String],
+    auth: bool,
+    refresh: bool,
+) -> Vec<FlutterCall> {
+    let mut parser = Parser::new();
+    if parser
+        .set_language(&tree_sitter_dart::LANGUAGE.into())
+        .is_err()
+    {
+        return Vec::new();
+    }
+    let Some(tree) = parser.parse(text, None) else {
+        return Vec::new();
+    };
+    let mut calls = Vec::new();
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        if node.kind() == "call_expression"
+            && let Some(call) = call_from(node, text, relative, file_bases, auth, refresh)
+        {
+            calls.push(call);
+        }
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            stack.push(child);
+        }
+    }
+    calls
+}
+
+fn call_from(
+    node: Node<'_>,
+    text: &str,
+    relative: &str,
+    file_bases: &[String],
+    auth: bool,
+    refresh: bool,
+) -> Option<FlutterCall> {
+    let function = node.child_by_field_name("function")?;
+    if function.kind() != "member_expression" {
+        return None;
+    }
+    let object = function.child_by_field_name("object")?;
+    let property = function.child_by_field_name("property")?;
+    let client = node_text(object, text).trim().to_string();
+    let method_name = node_text(property, text);
+    let arguments = node.child_by_field_name("arguments")?;
+
+    let (method, raw_path, payload_fields) = if method_name == "Request" {
+        let first = nth_expression(arguments, 0)?;
+        let method = first_string(first, text)?;
+        let second = nth_expression(arguments, 1)?;
+        let path = find_string(second, text)?;
+        (method.to_ascii_uppercase(), path, Vec::new())
+    } else if matches!(method_name, "get" | "post" | "put" | "patch" | "delete") {
+        let first = nth_expression(arguments, 0)?;
+        let path = find_string(first, text)?;
+        let fields = payload_fields(arguments, text);
+        (method_name.to_ascii_uppercase(), path, fields)
+    } else {
+        return None;
+    };
+
+    let base_url = base_for(&raw_path, file_bases);
+    Some(FlutterCall {
+        service: class_name(node, text),
+        method,
+        path: normalize_path(&raw_path, base_url.as_deref()),
+        raw_path,
+        base_url,
+        client,
+        file: relative.to_string(),
+        line: node.start_position().row + 1,
+        auth,
+        refresh,
+        payload_fields,
+    })
+}
+
+fn node_text<'a>(node: Node<'_>, source: &'a str) -> &'a str {
+    &source[node.byte_range()]
+}
+
+fn nth_expression<'tree>(arguments: Node<'tree>, index: usize) -> Option<Node<'tree>> {
+    let mut cursor = arguments.walk();
+    arguments
+        .named_children(&mut cursor)
+        .filter(|child| !matches!(child.kind(), "comment" | "label"))
+        .nth(index)
+}
+
+fn find_string(node: Node<'_>, source: &str) -> Option<String> {
+    if node.kind() == "string_literal" {
+        return string_value(node, source);
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        if let Some(value) = find_string(child, source) {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn first_string(node: Node<'_>, source: &str) -> Option<String> {
+    find_string(node, source)
+}
+
+fn string_value(node: Node<'_>, source: &str) -> Option<String> {
+    let raw = node_text(node, source).trim();
+    let raw = raw.strip_prefix('r').unwrap_or(raw);
+    let quote = raw.chars().next()?;
+    if quote != '\'' && quote != '"' {
+        return None;
+    }
+    let triple = format!("{quote}{quote}{quote}");
+    let inner = if raw.starts_with(&triple) {
+        raw.strip_prefix(&triple)?.strip_suffix(&triple)?
+    } else {
+        raw.strip_prefix(quote)?.strip_suffix(quote)?
+    };
+    Some(
+        inner
+            .replace("\\$", "$")
+            .replace("\\'", "'")
+            .replace("\\\"", "\""),
+    )
+}
+
+fn class_name(node: Node<'_>, source: &str) -> Option<String> {
+    let mut current = node;
+    while let Some(parent) = current.parent() {
+        if parent.kind() == "class_declaration" {
+            let name = parent.child_by_field_name("name")?;
+            return Some(node_text(name, source).to_string());
+        }
+        current = parent;
+    }
+    None
+}
+
+fn payload_fields(arguments: Node<'_>, source: &str) -> Vec<String> {
+    let mut fields = BTreeSet::new();
+    let mut cursor = arguments.walk();
+    for argument in arguments.named_children(&mut cursor) {
+        if argument.kind() != "named_argument" {
+            continue;
+        }
+        let mut inner = argument.walk();
+        let mut label = None;
+        let mut value = None;
+        for child in argument.named_children(&mut inner) {
+            if child.kind() == "label" {
+                label = Some(node_text(child, source).trim_end_matches(':').to_string());
+            } else {
+                value = Some(child);
+            }
+        }
+        if !matches!(label.as_deref(), Some("data" | "body")) {
+            continue;
+        }
+        if let Some(value) = value {
+            collect_map_keys(value, source, &mut fields);
+        }
+    }
+    fields.into_iter().collect()
+}
+
+fn collect_map_keys(node: Node<'_>, source: &str, out: &mut BTreeSet<String>) {
+    if node.kind() == "map_element"
+        && let Some(key) = node.child_by_field_name("key")
+        && let Some(value) = find_string(key, source)
+    {
+        out.insert(value);
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        collect_map_keys(child, source, out);
+    }
+}
 /// Maps scanned calls to Laravel endpoints and optional generated Rust routes.
 pub fn analyze(
     root: &Path,
@@ -425,31 +534,6 @@ fn dart_string(value: &str) -> String {
     value.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
-fn first_quoted(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut index = 0;
-    while index < bytes.len() {
-        let quote = bytes[index];
-        if quote == b'\'' || quote == b'"' {
-            let start = index + 1;
-            let mut end = start;
-            while end < bytes.len() {
-                if bytes[end] == b'\\' {
-                    end += 2;
-                    continue;
-                }
-                if bytes[end] == quote {
-                    return Some(text[start..end].to_string());
-                }
-                end += 1;
-            }
-            return None;
-        }
-        index += 1;
-    }
-    None
-}
-
 fn base_for(raw_path: &str, bases: &[String]) -> Option<String> {
     if raw_path.starts_with("http://") || raw_path.starts_with("https://") {
         return url::Url::parse(raw_path).ok().and_then(|parsed| {
@@ -466,10 +550,10 @@ fn base_for(raw_path: &str, bases: &[String]) -> Option<String> {
 }
 
 fn normalize_path(raw_path: &str, base: Option<&str>) -> String {
-    if raw_path.starts_with("http://") || raw_path.starts_with("https://") {
-        if let Ok(parsed) = url::Url::parse(raw_path) {
-            return clean_path(parsed.path());
-        }
+    if (raw_path.starts_with("http://") || raw_path.starts_with("https://"))
+        && let Ok(parsed) = url::Url::parse(raw_path)
+    {
+        return clean_path(parsed.path());
     }
     let mut path = raw_path.to_string();
     if let Some(base) = base {
@@ -566,7 +650,7 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("lib/services")).expect("lib");
         std::fs::write(
             dir.path().join("lib/services/api.dart"),
-            "const baseUrl = 'https://api.example.test';\nclass PostsApi {\n  Future<void> load() async {\n    await http.get(Uri.parse('$baseUrl/api/posts'));\n    await dio.post('/api/posts/$postId');\n  }\n}\n",
+            "const baseUrl = 'https://api.example.test';\nclass PostsApi {\n  Future<void> load() async {\n    await http.get(Uri.parse('$baseUrl/api/posts'));\n    await dio.post('/api/posts/$postId', data: {'title': title, 'body': body});\n  }\n}\n",
         )
         .expect("write");
 
@@ -577,6 +661,7 @@ mod tests {
         assert_eq!(scan.calls[1].method, "POST");
         assert_eq!(scan.calls[1].path, "/api/posts/{param}");
         assert_eq!(scan.calls[0].service.as_deref(), Some("PostsApi"));
+        assert_eq!(scan.calls[1].payload_fields, vec!["body", "title"]);
     }
 
     #[test]

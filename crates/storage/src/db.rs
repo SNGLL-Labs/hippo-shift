@@ -7,9 +7,9 @@ use sqlx::{
 };
 
 use crate::models::{
-    AgentPathRow, AgentRow, ApprovalRow, AuditEntryRow, ChatAttachmentRow, ChatConversationRow,
-    ChatMessageRow, ChatToolCallRow, CheckpointFileRow, CheckpointRow, ConversionRow,
-    DashboardSummary, DatabaseInstanceRow, EndpointRow, GitBranchRow, GitCommitRow,
+    AgentPathRow, AgentRow, AiSubagentRow, ApprovalRow, AuditEntryRow, ChatAttachmentRow,
+    ChatConversationRow, ChatMessageRow, ChatToolCallRow, CheckpointFileRow, CheckpointRow,
+    ConversionRow, DashboardSummary, DatabaseInstanceRow, EndpointRow, GitBranchRow, GitCommitRow,
     GithubAccountRow, GithubRepositoryRow, JobRow, LocalServiceBackupRow, LocalServiceRow,
     LocalServiceVersionRow, NewPhase, PhaseRow, PlanVersionRow, ProjectGitStatusRow,
     ProjectLocationRow, ProjectRow, ProjectSkillRow, ProviderModelRow, ProviderRow, PullRequestRow,
@@ -21,7 +21,7 @@ fn db_error(context: &str, error: sqlx::Error) -> CoreError {
     CoreError::Other(format!("{context}: {error}"))
 }
 
-async fn count_i64(pool: &SqlitePool, sql: &str) -> Result<i64> {
+async fn count_i64(pool: &SqlitePool, sql: &'static str) -> Result<i64> {
     sqlx::query_scalar::<_, i64>(sql)
         .fetch_one(pool)
         .await
@@ -1079,14 +1079,14 @@ impl Db {
     ) -> Result<Vec<ChatConversationRow>> {
         let query = match project_id {
             Some(_) => {
-                "SELECT id, project_id, title, mode, engine_kind, provider_id, model_id,
+                "SELECT id, project_id, title, mode, engine_kind, strategy, provider_id, model_id,
                         agent_kind, agent_session_ref, created_at, updated_at, archived_at
                  FROM chat_conversations
                  WHERE archived_at IS NULL AND (project_id = ? OR project_id IS NULL)
                  ORDER BY updated_at DESC"
             }
             None => {
-                "SELECT id, project_id, title, mode, engine_kind, provider_id, model_id,
+                "SELECT id, project_id, title, mode, engine_kind, strategy, provider_id, model_id,
                         agent_kind, agent_session_ref, created_at, updated_at, archived_at
                  FROM chat_conversations WHERE archived_at IS NULL
                  ORDER BY updated_at DESC"
@@ -1104,7 +1104,7 @@ impl Db {
 
     pub async fn chat_conversation_get(&self, id: &str) -> Result<Option<ChatConversationRow>> {
         sqlx::query_as::<_, ChatConversationRow>(
-            "SELECT id, project_id, title, mode, engine_kind, provider_id, model_id,
+            "SELECT id, project_id, title, mode, engine_kind, strategy, provider_id, model_id,
                     agent_kind, agent_session_ref, created_at, updated_at, archived_at
              FROM chat_conversations WHERE id = ?",
         )
@@ -1120,6 +1120,7 @@ impl Db {
         title: &str,
         mode: &str,
         engine_kind: &str,
+        strategy: &str,
         provider_id: Option<&str>,
         model_id: Option<&str>,
         agent_kind: Option<&str>,
@@ -1128,15 +1129,16 @@ impl Db {
         let timestamp = now_iso();
         sqlx::query(
             "INSERT INTO chat_conversations
-             (id, project_id, title, mode, engine_kind, provider_id, model_id, agent_kind,
+             (id, project_id, title, mode, engine_kind, strategy, provider_id, model_id, agent_kind,
               created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&id)
         .bind(project_id)
         .bind(title)
         .bind(mode)
         .bind(engine_kind)
+        .bind(strategy)
         .bind(provider_id)
         .bind(model_id)
         .bind(agent_kind)
@@ -1156,19 +1158,21 @@ impl Db {
         title: &str,
         mode: &str,
         engine_kind: &str,
+        strategy: &str,
         provider_id: Option<&str>,
         model_id: Option<&str>,
         agent_kind: Option<&str>,
         agent_session_ref: Option<&str>,
     ) -> Result<()> {
         sqlx::query(
-            "UPDATE chat_conversations SET title = ?, mode = ?, engine_kind = ?, provider_id = ?,
-                    model_id = ?, agent_kind = ?, agent_session_ref = ?, updated_at = ?
-             WHERE id = ?",
+            "UPDATE chat_conversations SET title = ?, mode = ?, engine_kind = ?, strategy = ?,
+                    provider_id = ?, model_id = ?, agent_kind = ?, agent_session_ref = ?,
+                    updated_at = ? WHERE id = ?",
         )
         .bind(title)
         .bind(mode)
         .bind(engine_kind)
+        .bind(strategy)
         .bind(provider_id)
         .bind(model_id)
         .bind(agent_kind)
@@ -1995,6 +1999,120 @@ impl Db {
         Ok(value)
     }
 
+    // --------------------------------------------------------------- sub-agents
+
+    pub async fn ai_subagents_enabled(&self) -> Result<bool> {
+        Ok(self
+            .setting_get("ai.subagents_enabled")
+            .await?
+            .is_some_and(|value| matches!(value.as_str(), "1" | "true" | "yes")))
+    }
+
+    pub async fn ai_subagents_set_enabled(&self, enabled: bool) -> Result<()> {
+        self.setting_set("ai.subagents_enabled", if enabled { "1" } else { "0" })
+            .await
+    }
+
+    pub async fn ai_subagents_list(&self) -> Result<Vec<AiSubagentRow>> {
+        sqlx::query_as::<_, AiSubagentRow>(
+            "SELECT id, name, role, provider_id, model_id, system_prompt, enabled, position,
+                    created_at, updated_at
+             FROM ai_subagents ORDER BY position, created_at",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| db_error("listing AI sub-agents", error))
+    }
+
+    pub async fn ai_subagent_create(
+        &self,
+        name: &str,
+        role: &str,
+        provider_id: &str,
+        model_id: &str,
+        system_prompt: Option<&str>,
+    ) -> Result<AiSubagentRow> {
+        let id = new_id();
+        let timestamp = now_iso();
+        let position: i64 =
+            sqlx::query_scalar::<_, Option<i64>>("SELECT MAX(position) FROM ai_subagents")
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|error| db_error("reading sub-agent position", error))?
+                .unwrap_or(0)
+                + 1;
+        sqlx::query(
+            "INSERT INTO ai_subagents
+             (id, name, role, provider_id, model_id, system_prompt, enabled, position,
+              created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(name)
+        .bind(role)
+        .bind(provider_id)
+        .bind(model_id)
+        .bind(system_prompt)
+        .bind(position)
+        .bind(&timestamp)
+        .bind(&timestamp)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("creating AI sub-agent", error))?;
+        self.ai_subagent_get(&id)
+            .await?
+            .ok_or_else(|| CoreError::NotFound("AI sub-agent after insert".into()))
+    }
+
+    pub async fn ai_subagent_get(&self, id: &str) -> Result<Option<AiSubagentRow>> {
+        sqlx::query_as::<_, AiSubagentRow>(
+            "SELECT id, name, role, provider_id, model_id, system_prompt, enabled, position,
+                    created_at, updated_at
+             FROM ai_subagents WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| db_error("reading AI sub-agent", error))
+    }
+
+    pub async fn ai_subagent_update(
+        &self,
+        id: &str,
+        name: &str,
+        role: &str,
+        provider_id: &str,
+        model_id: &str,
+        system_prompt: Option<&str>,
+        enabled: bool,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE ai_subagents SET name = ?, role = ?, provider_id = ?, model_id = ?,
+                    system_prompt = ?, enabled = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(name)
+        .bind(role)
+        .bind(provider_id)
+        .bind(model_id)
+        .bind(system_prompt)
+        .bind(enabled)
+        .bind(now_iso())
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("updating AI sub-agent", error))?;
+        Ok(())
+    }
+
+    pub async fn ai_subagent_delete(&self, id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM ai_subagents WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_error("deleting AI sub-agent", error))?;
+        Ok(())
+    }
+
     // ------------------------------------------------------------------ agents
 
     pub async fn agent_upsert(
@@ -2094,7 +2212,7 @@ impl Db {
 
     pub async fn run_get(&self, id: &str) -> Result<Option<RunRow>> {
         sqlx::query_as::<_, RunRow>(
-            "SELECT id, project_id, kind, state, plan_version_id, worktree_path, target_path,
+            "SELECT id, project_id, kind, state, strategy, plan_version_id, worktree_path, target_path,
                     budget_usd, spent_usd, error, created_at, updated_at
              FROM runs WHERE id = ?",
         )
@@ -2107,7 +2225,7 @@ impl Db {
     pub async fn run_list(&self, project_id: Option<&str>) -> Result<Vec<RunRow>> {
         match project_id {
             Some(project_id) => sqlx::query_as::<_, RunRow>(
-                "SELECT id, project_id, kind, state, plan_version_id, worktree_path, target_path,
+                "SELECT id, project_id, kind, state, strategy, plan_version_id, worktree_path, target_path,
                         budget_usd, spent_usd, error, created_at, updated_at
                  FROM runs WHERE project_id = ? ORDER BY created_at DESC",
             )
@@ -2116,7 +2234,7 @@ impl Db {
             .await
             .map_err(|error| db_error("listing runs", error)),
             None => sqlx::query_as::<_, RunRow>(
-                "SELECT id, project_id, kind, state, plan_version_id, worktree_path, target_path,
+                "SELECT id, project_id, kind, state, strategy, plan_version_id, worktree_path, target_path,
                         budget_usd, spent_usd, error, created_at, updated_at
                  FROM runs ORDER BY created_at DESC LIMIT 100",
             )
@@ -2135,6 +2253,17 @@ impl Db {
             .execute(&self.pool)
             .await
             .map_err(|error| db_error("updating run state", error))?;
+        Ok(())
+    }
+
+    pub async fn run_set_strategy(&self, id: &str, strategy: &str) -> Result<()> {
+        sqlx::query("UPDATE runs SET strategy = ?, updated_at = ? WHERE id = ?")
+            .bind(strategy)
+            .bind(now_iso())
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_error("updating run strategy", error))?;
         Ok(())
     }
 
@@ -3171,6 +3300,44 @@ mod tests {
         assert_eq!(changed, 1);
         let reloaded = db.run_get(&run.id).await.expect("get").expect("run");
         assert_eq!(reloaded.state, "interrupted");
+    }
+
+    #[tokio::test]
+    async fn stores_subagents_and_chat_strategy() {
+        let db = Db::in_memory().await.expect("db");
+        let provider = db
+            .provider_create("meta", "Meta AI", "https://api.meta.ai/v1", None)
+            .await
+            .expect("provider");
+        let subagent = db
+            .ai_subagent_create(
+                "Reviewer",
+                "reviewer",
+                &provider.id,
+                "muse-spark-1.3",
+                Some("review"),
+            )
+            .await
+            .expect("subagent");
+        db.ai_subagents_set_enabled(true).await.expect("enabled");
+        assert!(db.ai_subagents_enabled().await.expect("flag"));
+        assert_eq!(db.ai_subagents_list().await.expect("list").len(), 1);
+        assert_eq!(subagent.model_id, "muse-spark-1.3");
+
+        let chat = db
+            .chat_conversation_create(
+                None,
+                "chat",
+                "ask",
+                "provider",
+                "multi",
+                Some(&provider.id),
+                Some("muse-spark-1.3"),
+                None,
+            )
+            .await
+            .expect("chat");
+        assert_eq!(chat.strategy, "multi");
     }
 
     #[tokio::test]

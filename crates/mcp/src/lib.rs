@@ -44,12 +44,11 @@ pub struct Endpoint {
 pub fn read_token(endpoint: &Endpoint) -> Result<String, McpError> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT)
         .map_err(|error| McpError::Token(error.to_string()));
-    if let Ok(entry) = entry {
-        if let Ok(token) = entry.get_password() {
-            if !token.trim().is_empty() {
-                return Ok(token);
-            }
-        }
+    if let Ok(entry) = entry
+        && let Ok(token) = entry.get_password()
+        && !token.trim().is_empty()
+    {
+        return Ok(token);
     }
     if let Some(path) = &endpoint.token_file {
         let token = std::fs::read_to_string(path).map_err(|error| {

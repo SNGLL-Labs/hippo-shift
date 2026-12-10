@@ -9,10 +9,33 @@ use tauri::{Emitter, State};
 use crate::{
     commands::{
         helpers::{fail, require_approval},
-        migration::{compile_scope, resolve_executor},
+        migration::{compile_scope, resolve_executor, valid_strategy},
     },
     state::AppState,
 };
+
+const CHAT_MODES: &[&str] = &["ask", "plan", "orchestrate", "build"];
+
+fn valid_mode(mode: &str) -> Result<&str, String> {
+    CHAT_MODES
+        .iter()
+        .copied()
+        .find(|candidate| *candidate == mode)
+        .ok_or_else(|| {
+            format!("unknown chat mode `{mode}`; expected ask, plan, orchestrate or build")
+        })
+}
+
+fn require_mode(conversation: &ChatConversationRow, expected: &str) -> Result<(), String> {
+    if conversation.mode == expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "this conversation is in {} mode; switch to {expected} mode before using that action",
+            conversation.mode
+        ))
+    }
+}
 
 #[derive(Debug, Serialize)]
 pub struct ChatConversationDetail {
@@ -40,6 +63,7 @@ pub async fn chat_conversation_create(
     title: Option<String>,
     mode: Option<String>,
     engine_kind: Option<String>,
+    strategy: Option<String>,
     agent_kind: Option<String>,
 ) -> Result<ChatConversationRow, String> {
     state
@@ -47,8 +71,9 @@ pub async fn chat_conversation_create(
         .chat_conversation_create(
             project_id.as_deref(),
             title.as_deref().unwrap_or("New chat"),
-            mode.as_deref().unwrap_or("ask"),
+            valid_mode(mode.as_deref().unwrap_or("ask"))?,
             engine_kind.as_deref().unwrap_or("provider"),
+            valid_strategy(strategy.as_deref().unwrap_or("single"))?,
             None,
             None,
             agent_kind.as_deref(),
@@ -92,6 +117,7 @@ pub async fn chat_conversation_update(
     title: String,
     mode: String,
     engine_kind: String,
+    strategy: Option<String>,
     agent_kind: Option<String>,
 ) -> Result<ChatConversationRow, String> {
     let conversation = state
@@ -100,6 +126,8 @@ pub async fn chat_conversation_update(
         .await
         .map_err(fail)?
         .ok_or_else(|| "conversation not found".to_string())?;
+    valid_mode(&mode)?;
+    let strategy = valid_strategy(strategy.as_deref().unwrap_or(&conversation.strategy))?;
     let agent_kind = agent_kind.as_deref().or(conversation.agent_kind.as_deref());
     let session_ref = if agent_kind != conversation.agent_kind.as_deref() {
         None
@@ -113,6 +141,7 @@ pub async fn chat_conversation_update(
             &title,
             &mode,
             &engine_kind,
+            strategy,
             conversation.provider_id.as_deref(),
             conversation.model_id.as_deref(),
             agent_kind,
@@ -175,6 +204,12 @@ pub async fn chat_send(
         .map_err(fail)?
         .ok_or_else(|| "conversation not found".to_string())?;
     let engine = conversation.engine_kind.clone();
+    if conversation.mode != "ask" {
+        return Err(format!(
+            "chat_send is for ask mode; this conversation is in {} mode",
+            conversation.mode
+        ));
+    }
 
     let user_message = state
         .db
@@ -225,6 +260,7 @@ pub async fn chat_send(
                 title.trim(),
                 &conversation.mode,
                 &conversation.engine_kind,
+                &conversation.strategy,
                 conversation.provider_id.as_deref(),
                 conversation.model_id.as_deref(),
                 conversation.agent_kind.as_deref(),
@@ -238,21 +274,22 @@ pub async fn chat_send(
         return run_agent_turn(app, &state, conversation, assistant, conversation_id).await;
     }
 
-    let (executor, model) = match resolve_executor(&state, ModelPurpose::Chat).await {
-        Ok(value) => value,
-        Err(error) => {
-            state
-                .db
-                .chat_message_update(&assistant.id, "", "failed", Some(&error))
-                .await
-                .map_err(fail)?;
-            let _ = app.emit(
-                "chat://error",
-                serde_json::json!({ "conversation_id": conversation_id, "error": error }),
-            );
-            return Err(error);
-        }
-    };
+    let (executor, model) =
+        match resolve_executor(&state, ModelPurpose::Chat, &conversation.strategy).await {
+            Ok(value) => value,
+            Err(error) => {
+                state
+                    .db
+                    .chat_message_update(&assistant.id, "", "failed", Some(&error))
+                    .await
+                    .map_err(fail)?;
+                let _ = app.emit(
+                    "chat://error",
+                    serde_json::json!({ "conversation_id": conversation_id, "error": error }),
+                );
+                return Err(error);
+            }
+        };
     let mut history = state
         .db
         .chat_messages_list(&conversation_id)
@@ -362,6 +399,7 @@ pub async fn chat_plan(
         .await
         .map_err(fail)?
         .ok_or_else(|| "conversation not found".to_string())?;
+    require_mode(&conversation, "plan")?;
     let project_id = conversation
         .project_id
         .clone()
@@ -403,6 +441,7 @@ pub async fn chat_plan(
                 title.trim(),
                 &conversation.mode,
                 &conversation.engine_kind,
+                &conversation.strategy,
                 conversation.provider_id.as_deref(),
                 conversation.model_id.as_deref(),
                 conversation.agent_kind.as_deref(),
@@ -412,7 +451,9 @@ pub async fn chat_plan(
             .map_err(fail)?;
     }
 
-    match super::migration::revise_plan_inner(&state, &project_id, &content).await {
+    match super::migration::revise_plan_inner(&state, &project_id, &content, &conversation.strategy)
+        .await
+    {
         Ok((view, explanation)) => {
             let mut text = explanation;
             text.push_str(&format!("\n\n### Plan version {}\n", view.version.version));
@@ -520,6 +561,7 @@ pub async fn chat_orchestrate(
         .await
         .map_err(fail)?
         .ok_or_else(|| "conversation not found".to_string())?;
+    require_mode(&conversation, "orchestrate")?;
     let project_id = conversation
         .project_id
         .clone()
@@ -558,6 +600,7 @@ pub async fn chat_orchestrate(
                 &title,
                 &conversation.mode,
                 &conversation.engine_kind,
+                &conversation.strategy,
                 conversation.provider_id.as_deref(),
                 conversation.model_id.as_deref(),
                 conversation.agent_kind.as_deref(),
@@ -672,6 +715,7 @@ pub async fn chat_build(
         .await
         .map_err(fail)?
         .ok_or_else(|| "conversation not found".to_string())?;
+    require_mode(&conversation, "build")?;
     let project_id = conversation
         .project_id
         .clone()
@@ -719,6 +763,7 @@ pub async fn chat_build(
                 &title,
                 &conversation.mode,
                 &conversation.engine_kind,
+                &conversation.strategy,
                 conversation.provider_id.as_deref(),
                 conversation.model_id.as_deref(),
                 conversation.agent_kind.as_deref(),
@@ -854,12 +899,12 @@ async fn run_agent_turn(
         conversation.mode
     );
     prompt.push_str(&active_skill_prompt(state, &project_id).await);
-    if let Ok(attachments) = state.db.chat_attachments_list(&conversation_id).await {
-        if !attachments.is_empty() {
-            prompt.push_str("\n\nAttached files:");
-            for attachment in attachments.iter().filter(|row| row.message_id.is_some()) {
-                prompt.push_str(&format!("\n- {}", attachment.path));
-            }
+    if let Ok(attachments) = state.db.chat_attachments_list(&conversation_id).await
+        && !attachments.is_empty()
+    {
+        prompt.push_str("\n\nAttached files:");
+        for attachment in attachments.iter().filter(|row| row.message_id.is_some()) {
+            prompt.push_str(&format!("\n- {}", attachment.path));
         }
     }
     for message in history {
@@ -915,6 +960,7 @@ async fn run_agent_turn(
                     &conversation.title,
                     &conversation.mode,
                     &conversation.engine_kind,
+                    &conversation.strategy,
                     conversation.provider_id.as_deref(),
                     conversation.model_id.as_deref(),
                     Some(&agent_kind),

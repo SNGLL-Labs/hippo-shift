@@ -1,4 +1,4 @@
-﻿import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Copy, FolderOpen, RefreshCw, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -149,8 +149,8 @@ export default function Compatibility() {
             </div>
             <p className="mt-3 flex items-center gap-2 text-xs text-[var(--muted)]">
               <Smartphone className="h-3.5 w-3.5" />
-              Detects http, Dio and Request calls, base URLs, path parameters, auth headers and
-              refresh-token flows. Bodies are not interpreted.
+              Detects http, Dio and Request calls, base URLs, path parameters, auth headers,
+              refresh-token flows and request body field names.
             </p>
           </>
         )}
@@ -184,6 +184,7 @@ export default function Compatibility() {
                     "Service",
                     "Method",
                     "Dart call",
+                    "Payload fields",
                     "Laravel endpoint",
                     "Rust route",
                     "Status",
@@ -195,6 +196,9 @@ export default function Compatibility() {
                       <Td className="text-xs">{mapping.call.service ?? "—"}</Td>
                       <Td className="mono text-xs font-semibold">{mapping.call.method}</Td>
                       <Td className="mono text-xs">{mapping.call.path}</Td>
+                      <Td className="text-xs">
+                        {mapping.call.payload_fields.join(", ") || "—"}
+                      </Td>
                       <Td className="mono text-xs">
                         {mapping.laravel
                           ? `${mapping.laravel.method} ${mapping.laravel.path}`

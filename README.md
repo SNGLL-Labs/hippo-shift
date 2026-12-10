@@ -6,7 +6,7 @@
 
 ### Laravel manager and migrator to Rust, all in one.
 
-**A local-first desktop studio for understanding, modernizing and migrating Laravel applications — including a verified path to Laravel for Rust.**
+**A local-first desktop studio for understanding, modernizing and migrating Laravel applications ï¿½ including a verified path to Laravel for Rust.**
 
 [![CI](https://github.com/SNGLL-Labs/hippo-shift/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SNGLL-Labs/hippo-shift/actions/workflows/ci.yml)
 [![Public preview](https://img.shields.io/badge/status-public%20preview-1f6feb?style=flat-square)](#project-status)
@@ -15,12 +15,12 @@
 [![Tests](https://img.shields.io/badge/tests-185%20Rust%20%C2%B7%209%20frontend-2ea043?style=flat-square)](#quality-gates)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square)](#license)
 
-[Why Hippo Shift](#why-hippo-shift) · [Screenshots](#screenshots) · [Features](#capabilities) · [Architecture](#architecture) · [Getting started](#getting-started) · [Roadmap](#roadmap)
+[Why Hippo Shift](#why-hippo-shift) ï¿½ [Screenshots](#screenshots) ï¿½ [Features](#capabilities) ï¿½ [Architecture](#architecture) ï¿½ [Getting started](#getting-started) ï¿½ [Roadmap](#roadmap)
 
 </div>
 
 > [!IMPORTANT]
-> Hippo Shift is a **public preview**. The original Laravel project is opened read-only; conversion writes only to a separate Laravel for Rust target or Git worktree. A migration is never marked complete merely because a process exited — the eight-level evidence gate must pass.
+> Hippo Shift is a **public preview**. The original Laravel project is opened read-only; conversion writes only to a separate Laravel for Rust target or Git worktree. A migration is never marked complete merely because a process exited ï¿½ the eight-level evidence gate must pass.
 
 > [!TIP]
 > **Installers:** [download the latest release](https://github.com/SNGLL-Labs/hippo-shift/releases/latest) for Windows x64 (`.exe`, `.msi`), macOS Intel/Apple Silicon (`.dmg`) and Linux x64 (`.AppImage`, `.deb`). Platform Authenticode signing and macOS notarization are not configured, so SmartScreen or Gatekeeper may show warnings.
@@ -72,14 +72,14 @@ Laravel teams accumulate years of routes, models, jobs, policies, providers and 
 
 Hippo Shift turns those questions into first-class, inspectable surfaces.
 
-It is **not** a code generator that claims success. It is a control plane that gathers evidence, records approvals and shows the difference between “compiled” and “migrated”.
+It is **not** a code generator that claims success. It is a control plane that gathers evidence, records approvals and shows the difference between ï¿½compiledï¿½ and ï¿½migratedï¿½.
 
 ### Design principles
 
 | Principle | What it means in the product |
 |---|---|
 | **Read-only source** | Analysis, planning and conversion never write to the original Laravel folder. |
-| **Pinned target** | Laravel for Rust is pinned to `0.2.0`; unknown APIs are rejected, not guessed. |
+| **Pinned target** | Laravel for Rust defaults to `0.2.0`; the `0.3.0` profile is available but remains synthetic/unverified. Unknown APIs are rejected, not guessed. |
 | **Evidence over optimism** | Eight validation levels; the gate opens only when all latest evidence passed. |
 | **Reversible conversion** | Every overwritten and created file is recorded in a checkpoint with an approved revert. |
 | **Local-first** | Data stays in SQLite on the machine; secrets stay in the OS keychain. |
@@ -160,7 +160,7 @@ See [docs/screenshots/README.md](docs/screenshots/README.md) for capture rules.
 - Routes, controllers, models, form requests and migrations.
 - Events, listeners, jobs, middleware, services, notifications, policies and resources.
 - Dependency graph, cycles and unsupported capabilities.
-- Tree hash so the source can be compared before and after — it should never change.
+- Tree hash so the source can be compared before and after ï¿½ it should never change.
 
 ### Plan deliberately
 
@@ -416,7 +416,7 @@ The React UI is a view over local commands. Business rules live in Rust crates a
 | Core | Rust 2024 edition |
 | Storage | SQLite via sqlx, versioned migrations |
 | Validation | cargo, HTTP replay, static scan, contract comparison |
-| Migration target | Laravel for Rust `0.2.0`, pinned |
+| Migration target | Laravel for Rust `0.2.0` default; `0.3.0` profile available (unverified) |
 | Agents | ACP JSON-RPC over stdio |
 | Local databases | Docker |
 | Reports | Native Markdown/JSON/HTML/PDF |
@@ -462,7 +462,7 @@ Production installer signing requires your own platform credentials. A debug NSI
 3. **Generate and approve** a Migration Planner plan.
 4. **Create a Laravel for Rust target** with the pinned scaffold.
 5. **Convert** one controller and its related surface into that target.
-6. **Validate** levels 1–8 in the Testing & Validation screen.
+6. **Validate** levels 1ï¿½8 in the Testing & Validation screen.
 7. **Review the diff** and use checkpoint revert if the conversion is wrong.
 8. **Export** a report and keep the evidence with the release.
 
@@ -619,7 +619,7 @@ CI is green on Windows, Ubuntu and macOS through GitHub Actions using Rust stabl
 | Planner + Laravel Upgrade | Delivered |
 | Structural converters | Delivered for the implemented modules |
 | Checkpoints + revert | Delivered for conversion |
-| Validation levels 1–8 | Delivered for the Rust target |
+| Validation levels 1ï¿½8 | Delivered for the Rust target |
 | Flutter/Dart mapping | Delivered structurally |
 | Providers + ACP adapters | OpenCode verified; others registered |
 | Studio Local + databases | Delivered; Docker required |
@@ -668,7 +668,7 @@ docs                      integration, security and screenshot guides
 - [x] Versioned migration planner and Laravel Upgrade workflow
 - [x] Real Laravel for Rust 0.2.0 scaffold and structural converters
 - [x] Conversion checkpoints and approved revert
-- [x] Validation levels 1–8 and persisted evidence gate
+- [x] Validation levels 1ï¿½8 and persisted evidence gate
 - [x] Flutter/Dart route mapping and copyable smoke test
 - [x] Provider integration, OS keychain and ACP adapters
 - [x] Agent session persistence and resume fallback

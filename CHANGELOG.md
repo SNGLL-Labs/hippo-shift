@@ -1,10 +1,23 @@
 # Changelog
 
-## Unreleased
+## v0.2.0 - AI routing and provider resilience - 2026-12-10
+
+### Added
+
+- Direct Meta AI provider support, alongside the existing DeepSeek, OpenRouter and OpenAI routes.
+- Ordered provider failover: a failed model call moves to the next provider assigned to the same purpose.
+- Configurable sub-agents with their own provider, model, role and system prompt, plus a global multi-agent switch.
+- Per-chat and per-migration AI strategy (`single` or `multi`) stored with the conversation and run.
+- Multi-agent conversion review and a Workspace review card.
+- Provider fallback-order and sub-agent configuration UI.
 
 ### Changed
 
 - Relicensed future versions under MIT OR Apache-2.0. The v0.1.0 tag remains MIT.
+- Raised the workspace MSRV to Rust 1.99 and refreshed direct Rust dependencies, including Tauri 2.13, sqlx 0.9, reqwest 0.13, tree-sitter 0.27, keyring 4, zip 9 and rand 0.10.
+- Upgraded the project package manager to pnpm 12.28.0; the four transitive packages younger than the 24-hour supply-chain window are explicitly exempted in `pnpm-workspace.yaml` until they age out.
+- Refreshed the frontend stack (Vite 8, Vitest 5, ESLint 10, Monaco 0.58, lucide-react 1) while keeping TypeScript 5.9 because typescript-eslint 8 does not support TypeScript 7 yet.
+- Added the published `laravel-rust` 0.3.0 target profile notes; it remains synthetic/unverified and is not the default target.
 
 ## v0.1.1 - Release integrity
 

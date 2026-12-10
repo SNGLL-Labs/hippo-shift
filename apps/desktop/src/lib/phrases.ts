@@ -1,4 +1,4 @@
-﻿import { cloneElement, isValidElement, type ReactNode } from "react";
+import { cloneElement, isValidElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 /// Exact-match Spanish phrases for shared UI chrome. Values that are not in
@@ -114,6 +114,19 @@ const ES: Record<string, string> = {
   "Extracted Laravel endpoints": "Endpoints Laravel extraídos",
   "What this mapping guarantees": "Qué garantiza este mapeo",
   "How this workspace works": "Cómo funciona este espacio",
+  "What you can do": "Qué puedes hacer",
+  "The migration path, in order. Every step is separate and auditable.": "La ruta de migración, en orden. Cada paso es separado y auditable.",
+  "Analyze": "Analizar",
+  "Convert": "Convertir",
+  "Validate": "Validar",
+  "Review": "Revisar",
+  "Map routes, models, requests and risks without writing to the PHP project.": "Mapea rutas, modelos, requests y riesgos sin escribir en el proyecto PHP.",
+  "Build a weighted migration plan and approve the version to execute.": "Crea un plan de migración ponderado y aprueba la versión que se ejecutará.",
+  "Generate the Rust target, review each file and revert task checkpoints.": "Genera el destino Rust, revisa cada archivo y revierte checkpoints por tarea.",
+  "Run compile, tests, security, replay and API contract evidence.": "Ejecuta compilación, pruebas, seguridad, replay y contrato de API como evidencia.",
+  "Export reports and keep the full history of runs and approvals.": "Exporta informes y conserva el historial completo de ejecuciones y aprobaciones.",
+  "Open": "Abrir",
+  "The original Laravel project stays read-only. Conversion writes to a separate target, and a task is only complete when the validation evidence says so.": "El proyecto Laravel original permanece de solo lectura. La conversión escribe en un destino separado y una tarea solo termina cuando la evidencia de validación lo confirma.",
   "Laravel Upgrade": "Actualización de Laravel",
   "Planner to Migration Rust": "Planificador a migración Rust",
   "Generate plan": "Generar plan",

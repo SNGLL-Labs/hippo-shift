@@ -1,6 +1,41 @@
-﻿# Development status
+# Development status
 
-Last updated: 2026-12-07
+Last updated: 2026-12-10
+
+## Dependency refresh (2026-12-10)
+
+- PC toolchain is current: Rust/Cargo `1.100.1`, rustup `1.29.3`, pnpm `12.28.0`; `rustup check` reports no update.
+- `cargo outdated --workspace --depth 1` reports no outdated direct Rust dependencies.
+- Workspace MSRV is now `1.99`, matching the published `laravel-rust` 0.3.0 minimum.
+- Updated Rust majors: Tauri `2.13`, sqlx `0.9`, reqwest `0.13`, tree-sitter `0.27`, keyring `4`, zip `9`, rand `0.10`, syn `3`, toml `1`, ulid `3`, base64 `0.23`, sha2 `0.11`, windows-sys `0.101`.
+- Updated frontend majors: Vite `8`, Vitest `5`, ESLint `10`, Monaco `0.58`, lucide-react `1`, sonner `2`, tailwind-merge `3`, jsdom `31`, `@types/node` `26`.
+- TypeScript remains `5.9.3` because typescript-eslint 8 requires `<6.1.0`; TypeScript `7.0.2` is available but not peer-compatible.
+- `laravel-rust` `0.3.0` was published on 2026-12-08 and is the latest; the 0.3.0 profile remains synthetic/unverified and 0.2.0 remains the default conversion target.
+
+Verified after refresh:
+- `cargo test --workspace --locked`, clippy with `-D warnings`, and `cargo fmt --all --check` passed.
+- `pnpm build`, `pnpm lint` and 9 Vitest tests passed.
+- Vite build now uses Vite 8; Monaco workers import through the new `monaco-editor/editor/...` exports.
+
+## Roadmap completion pass (2026-12-09)
+
+Delivered in the working tree:
+- PHP route extraction now uses `tree-sitter-php`; grouped `prefix()`/`middleware()` scopes are resolved, with the structural regex kept only as a parse-error fallback.
+- Flutter/Dart extraction now uses `tree-sitter-dart`; request body field names from `data`/`body` maps are reported.
+- Synthetic `laravel-rust` `0.3.0` profile added and loaded explicitly as synthetic/unverified.
+- Conversion creates one checkpoint per generated draft; Workspace lists task checkpoints and can revert a selected task.
+- Conversion requires an approved plan, generates direct `belongsTo` dependency models, and infers request field types from the migration.
+- Chat mode policy is enforced: Ask uses `chat_send`, Plan/Orchestrate/Build require their matching conversation mode.
+- Navigation is grouped into Overview, Analyze, Convert, Git & GitHub, AI & automation, and Local environment, with a short explanation per section and a five-step workflow guide on the Dashboard.
+
+Verified:
+- `cargo test --workspace --locked` passed.
+- `cargo fmt --all --check` and clippy with `-D warnings` passed.
+- `pnpm build`, `pnpm lint` and 9 Vitest tests passed.
+
+Still external or partial:
+- Authenticode and macOS notarization need credentials.
+- Full per-file history, semantic converter bodies, scratch-database replay, Flutter payload-schema assertions, full i18n prose/E2E and Studio Local role-grant editing remain.
 
 ## Verification statement
 

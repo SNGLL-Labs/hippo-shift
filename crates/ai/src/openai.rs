@@ -232,12 +232,12 @@ impl OpenAiCompatible {
             }
         }
 
-        if !buffer.trim().is_empty() {
-            if let Some(delta) = openai_delta(&buffer) {
-                text.push_str(&delta);
-                if let Some(sender) = &deltas {
-                    let _ = sender.send(delta);
-                }
+        if !buffer.trim().is_empty()
+            && let Some(delta) = openai_delta(&buffer)
+        {
+            text.push_str(&delta);
+            if let Some(sender) = &deltas {
+                let _ = sender.send(delta);
             }
         }
 

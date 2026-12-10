@@ -1,2 +1,7 @@
 packages:
   - "apps/*"
+minimumReleaseAgeExclude:
+  - "@rolldown/pluginutils"
+  - electron-to-chromium
+  - node-releases
+  - whatwg-url

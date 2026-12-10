@@ -24,6 +24,7 @@ const KINDS = [
   ["openai", "OpenAI"],
   ["openrouter", "OpenRouter"],
   ["deepseek", "DeepSeek"],
+  ["meta", "Meta AI (Model API)"],
   ["ollama", "Ollama (local)"],
   ["anthropic", "Anthropic"],
   ["gemini", "Google Gemini"],
@@ -114,7 +115,7 @@ export default function Providers() {
     <>
       <PageHeader
         title="AI Providers"
-        description="Direct provider APIs. Keys are stored in the OS keychain (Credential Manager, Keychain, Secret Service) and never written to the SQLite database."
+        description="Direct provider APIs: OpenAI, OpenRouter, DeepSeek and Meta AI, plus local or custom endpoints. The first configured model for a purpose runs first; the next provider is the automatic fallback. Keys stay in the OS keychain."
         actions={
           <Button
             onClick={() => {
@@ -248,6 +249,31 @@ export default function Providers() {
               </Table>
             )
           ) : null}
+        </Card>
+      </div>
+
+      <div className="mt-4">
+        <Card
+          title="Automatic fallback order"
+          subtitle="Providers are tried in this order. A failed call moves to the next provider that has a model assigned to the same purpose."
+        >
+          {(providers.data ?? []).length === 0 ? (
+            <Empty title="No fallback order yet" hint="Add at least two providers to get automatic failover." />
+          ) : (
+            <ol className="space-y-2 text-sm">
+              {(providers.data ?? []).map((provider, index) => (
+                <li key={provider.id} className="flex items-center gap-3 rounded-md border border-[var(--edge)] px-3 py-2">
+                  <Badge tone={index === 0 ? "ok" : "neutral"}>{index + 1}</Badge>
+                  <span className="font-medium">{provider.label}</span>
+                  <span className="mono text-xs text-[var(--muted)]">{provider.base_url}</span>
+                  {!provider.enabled ? <Badge tone="warn">disabled</Badge> : null}
+                </li>
+              ))}
+            </ol>
+          )}
+          <p className="mt-3 text-xs text-[var(--muted)]">
+            Sub-agents are separate: enable them in Agents &amp; CLI to configure specialist routes for multi-agent tasks.
+          </p>
         </Card>
       </div>
 

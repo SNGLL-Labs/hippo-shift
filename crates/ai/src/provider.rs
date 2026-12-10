@@ -8,6 +8,7 @@ pub enum ProviderKind {
     OpenAi,
     OpenRouter,
     DeepSeek,
+    Meta,
     Ollama,
     Anthropic,
     Gemini,
@@ -15,10 +16,11 @@ pub enum ProviderKind {
 }
 
 impl ProviderKind {
-    pub const ALL: [ProviderKind; 7] = [
+    pub const ALL: [ProviderKind; 8] = [
         ProviderKind::OpenAi,
         ProviderKind::OpenRouter,
         ProviderKind::DeepSeek,
+        ProviderKind::Meta,
         ProviderKind::Ollama,
         ProviderKind::Anthropic,
         ProviderKind::Gemini,
@@ -30,6 +32,7 @@ impl ProviderKind {
             ProviderKind::OpenAi => "openai",
             ProviderKind::OpenRouter => "openrouter",
             ProviderKind::DeepSeek => "deepseek",
+            ProviderKind::Meta => "meta",
             ProviderKind::Ollama => "ollama",
             ProviderKind::Anthropic => "anthropic",
             ProviderKind::Gemini => "gemini",
@@ -51,6 +54,7 @@ impl ProviderKind {
             ProviderKind::OpenAi
                 | ProviderKind::OpenRouter
                 | ProviderKind::DeepSeek
+                | ProviderKind::Meta
                 | ProviderKind::Ollama
                 | ProviderKind::CustomOpenAi
         )
@@ -61,6 +65,7 @@ impl ProviderKind {
             ProviderKind::OpenAi => "OpenAI",
             ProviderKind::OpenRouter => "OpenRouter",
             ProviderKind::DeepSeek => "DeepSeek",
+            ProviderKind::Meta => "Meta AI",
             ProviderKind::Ollama => "Ollama",
             ProviderKind::Anthropic => "Anthropic",
             ProviderKind::Gemini => "Google Gemini",
@@ -79,6 +84,7 @@ pub fn default_base_url(kind: ProviderKind) -> &'static str {
         ProviderKind::OpenAi => "https://api.openai.com/v1",
         ProviderKind::OpenRouter => "https://openrouter.ai/api/v1",
         ProviderKind::DeepSeek => "https://api.deepseek.com/v1",
+        ProviderKind::Meta => "https://api.meta.ai/v1",
         ProviderKind::Ollama => "http://127.0.0.1:11434/v1",
         ProviderKind::Anthropic => "https://api.anthropic.com/v1",
         ProviderKind::Gemini => "https://generativelanguage.googleapis.com/v1beta",
@@ -95,6 +101,21 @@ mod tests {
         for kind in ProviderKind::ALL {
             assert_eq!(ProviderKind::from_str(kind.as_str()).unwrap(), kind);
         }
+    }
+
+    #[test]
+    fn direct_deepseek_and_meta_are_available() {
+        assert_eq!(
+            default_base_url(ProviderKind::DeepSeek),
+            "https://api.deepseek.com/v1"
+        );
+        assert_eq!(
+            default_base_url(ProviderKind::Meta),
+            "https://api.meta.ai/v1"
+        );
+        assert!(ProviderKind::Meta.is_openai_compatible());
+        assert!(ProviderKind::Meta.requires_key());
+        assert_eq!(ProviderKind::Meta.label(), "Meta AI");
     }
 
     #[test]

@@ -10,6 +10,8 @@ forge-core = { path = "../core" }
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tree-sitter.workspace = true
+tree-sitter-dart.workspace = true
 url.workspace = true
 
 [dev-dependencies]

@@ -24,7 +24,8 @@ async fn assist(
     system: &str,
     user: String,
 ) -> Result<String, String> {
-    let (executor, model) = super::migration::resolve_executor(state, ModelPurpose::Git).await?;
+    let (executor, model) =
+        super::migration::resolve_executor(state, ModelPurpose::Git, "single").await?;
     let request =
         CompletionRequest::new(&model, vec![Message::system(system), Message::user(user)])
             .with_temperature(0.2)

@@ -114,15 +114,14 @@ pub fn compare(
     if let (Some(expected_type), Some(actual_type)) = (
         media_type(&expected.content_type),
         media_type(&actual.content_type),
-    ) {
-        if expected_type != actual_type {
-            differences.push(Difference {
-                path: "$content-type".to_string(),
-                expected: expected_type,
-                actual: actual_type,
-                accepted: false,
-            });
-        }
+    ) && expected_type != actual_type
+    {
+        differences.push(Difference {
+            path: "$content-type".to_string(),
+            expected: expected_type,
+            actual: actual_type,
+            accepted: false,
+        });
     }
 
     if !normalization.ignore_body {
