@@ -1,0 +1,84 @@
+name: Database portability
+
+on:
+  push:
+    paths:
+      - "crates/dbport/**"
+      - "crates/toolchain/**"
+      - "crates/platform/src/process.rs"
+      - "crates/storage/migrations/0011_database_portability.sql"
+      - "apps/desktop/src-tauri/src/commands/database_migration.rs"
+      - "apps/desktop/src-tauri/src/commands/databases.rs"
+      - ".github/workflows/database-portability.yml"
+  pull_request:
+    paths:
+      - "crates/dbport/**"
+      - "crates/toolchain/**"
+      - "crates/platform/src/process.rs"
+      - "crates/storage/migrations/0011_database_portability.sql"
+      - "apps/desktop/src-tauri/src/commands/database_migration.rs"
+      - "apps/desktop/src-tauri/src/commands/databases.rs"
+      - ".github/workflows/database-portability.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Unit (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run dbport and storage tests
+        run: cargo test -p forge-dbport -p forge-storage -p forge-toolchain
+
+  live-smoke:
+    name: Live smoke (MySQL 8.4 + PostgreSQL ${{ matrix.pg }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: ["18", "19"]
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: smoke-root-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -uroot -psmoke-root-password"
+          --health-interval=5s --health-timeout=3s --health-retries=20
+      postgres:
+        image: postgres:${{ matrix.pg }}-alpine
+        env:
+          POSTGRES_PASSWORD: smoke-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s --health-timeout=3s --health-retries=20
+    steps:
+      - name: Install clients
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mysql-client postgresql-client
+      - name: MySQL catalog queries (the same shape the inspector runs)
+        env:
+          MYSQL_PWD: smoke-root-password
+        run: |
+          mysql -h 127.0.0.1 -uroot -N -e "SELECT JSON_OBJECT('version', @@version, 'sql_mode', @@sql_mode)"
+          mysql -h 127.0.0.1 -uroot -e "CREATE DATABASE app_smoke; USE app_smoke; CREATE TABLE t (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(50) NOT NULL, created_at TIMESTAMP NULL);"
+          mysql -h 127.0.0.1 -uroot -N -e "SELECT JSON_OBJECT('table', table_name, 'name', column_name, 'type', column_type) FROM information_schema.columns WHERE table_schema='app_smoke' ORDER BY ordinal_position"
+      - name: PostgreSQL version and extensions (PG ${{ matrix.pg }})
+        env:
+          PGPASSWORD: smoke-password
+        run: |
+          psql -h 127.0.0.1 -U postgres -Atc "SELECT current_setting('server_version_num')"
+          psql -h 127.0.0.1 -U postgres -Atc "SELECT name FROM pg_available_extensions WHERE name IN ('citext','pgcrypto','pg_trgm') ORDER BY name"
+          psql -h 127.0.0.1 -U postgres -Atc "CREATE EXTENSION IF NOT EXISTS citext; CREATE EXTENSION IF NOT EXISTS pgcrypto; SELECT 1"

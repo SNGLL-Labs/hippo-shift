@@ -3,7 +3,7 @@ resolver = "3"
 members = ["apps/desktop/src-tauri", "crates/*"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
@@ -15,7 +15,7 @@ flate2 = "1"
 libc = "0.2"
 tar = "0.4"
 zip = "9"
-xcap = "0.9"
+xcap = "0.11"
 image = { version = "0.25", default-features = false, features = ["png"] }
 futures-util = "0.3"
 hex = "0.4"
@@ -33,7 +33,7 @@ syn = { version = "3", features = ["full", "visit"] }
 tempfile = "3"
 thiserror = "2"
 tree-sitter = "0.27"
-tree-sitter-php = "0.25"
+tree-sitter-php = "0.26"
 tree-sitter-dart = "0.3"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 tokio = { version = "1", features = ["full"] }
@@ -54,6 +54,7 @@ forge-local = { path = "crates/local" }
 forge-updates = { path = "crates/updates" }
 forge-laravel = { path = "crates/laravel" }
 forge-migration = { path = "crates/migration" }
+forge-dbport = { path = "crates/dbport" }
 forge-validation = { path = "crates/validation" }
 forge-flutter = { path = "crates/flutter" }
 forge-plugins = { path = "crates/plugins" }

@@ -1833,7 +1833,7 @@ pub async fn validation_api_contract(
     Ok(report)
 }
 
-fn replay_scenarios(raw: &str) -> Result<Vec<ReplayScenario>, String> {
+pub(crate) fn replay_scenarios(raw: &str) -> Result<Vec<ReplayScenario>, String> {
     let scenarios: Vec<ReplayScenario> = serde_json::from_str(raw).map_err(fail)?;
     if scenarios.is_empty() {
         return Err("add at least one replay scenario".to_string());
@@ -1849,7 +1849,7 @@ fn replay_scenarios(raw: &str) -> Result<Vec<ReplayScenario>, String> {
     Ok(scenarios)
 }
 
-fn replay_base(value: &str) -> Result<String, String> {
+pub(crate) fn replay_base(value: &str) -> Result<String, String> {
     let parsed =
         url::Url::parse(value.trim()).map_err(|error| format!("invalid base URL: {error}"))?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -1908,7 +1908,7 @@ pub fn validation_replay_scope(
     )
 }
 
-async fn replay_response(
+pub(crate) async fn replay_response(
     client: &reqwest::Client,
     base: &str,
     scenario: &ReplayScenario,

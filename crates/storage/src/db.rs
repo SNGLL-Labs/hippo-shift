@@ -7,14 +7,17 @@ use sqlx::{
 };
 
 use crate::models::{
-    AgentPathRow, AgentRow, AiSubagentRow, ApprovalRow, AuditEntryRow, ChatAttachmentRow,
-    ChatConversationRow, ChatMessageRow, ChatToolCallRow, CheckpointFileRow, CheckpointRow,
-    ConversionRow, DashboardSummary, DatabaseInstanceRow, EndpointRow, GitBranchRow, GitCommitRow,
-    GithubAccountRow, GithubRepositoryRow, JobRow, LocalServiceBackupRow, LocalServiceRow,
-    LocalServiceVersionRow, NewPhase, PhaseRow, PlanVersionRow, ProjectGitStatusRow,
-    ProjectLocationRow, ProjectRow, ProjectSkillRow, ProviderModelRow, ProviderRow, PullRequestRow,
-    ReleaseNoteRow, RequirementRow, RunRow, SkillFileRow, SkillRow, SyncHistoryRow, TaskRow,
-    UpdateHistoryRow, ValidationEvidenceRow, ValidationResultRow,
+    AgentPathRow, AgentRow, AiSubagentRow, ApiAuthProfileRow, ApiEndpointRow, ApprovalRow,
+    AuditEntryRow, ChatAttachmentRow, ChatConversationRow, ChatMessageRow, ChatToolCallRow,
+    CheckpointFileRow, CheckpointRow, ConversionRow, DashboardSummary, DatabaseCutoverRow,
+    DatabaseEndpointRow, DatabaseFindingRow, DatabaseInstanceRow, DatabaseManualObjectRow,
+    DatabaseMigrationRow, DatabaseObjectRow, DatabaseValidationRow, EndpointRow, EndpointScanRow,
+    EndpointTestRunRow, GitBranchRow, GitCommitRow, GithubAccountRow, GithubRepositoryRow, JobRow,
+    LocalServiceBackupRow, LocalServiceRow, LocalServiceVersionRow, NewPhase, PhaseRow,
+    PlanVersionRow, ProjectGitStatusRow, ProjectLocationRow, ProjectRow, ProjectSkillRow,
+    ProviderModelRow, ProviderRow, PullRequestRow, ReleaseNoteRow, RequirementRow, RunRow,
+    SkillFileRow, SkillRow, SyncHistoryRow, TaskRow, UpdateHistoryRow, ValidationEvidenceRow,
+    ValidationResultRow,
 };
 
 fn db_error(context: &str, error: sqlx::Error) -> CoreError {
@@ -3197,6 +3200,880 @@ async fn insert_phases(
     Ok(())
 }
 
+impl Db {
+    // ------------------------------------------------------- database portability
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn database_endpoint_create(
+        &self,
+        id: &str,
+        project_id: &str,
+        role: &str,
+        engine: &str,
+        host: &str,
+        port: i64,
+        database_name: &str,
+        username: &str,
+        ssl_mode: &str,
+        credential_ref: Option<&str>,
+    ) -> Result<DatabaseEndpointRow> {
+        let timestamp = now_iso();
+        sqlx::query(
+            "INSERT INTO database_endpoints
+             (id, project_id, role, engine, host, port, database_name, username, ssl_mode,
+              credential_ref, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(project_id)
+        .bind(role)
+        .bind(engine)
+        .bind(host)
+        .bind(port)
+        .bind(database_name)
+        .bind(username)
+        .bind(ssl_mode)
+        .bind(credential_ref)
+        .bind(&timestamp)
+        .bind(&timestamp)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("creating database endpoint", error))?;
+        self.database_endpoint_get(id)
+            .await?
+            .ok_or_else(|| CoreError::NotFound("database endpoint".into()))
+    }
+
+    pub async fn database_endpoint_get(&self, id: &str) -> Result<Option<DatabaseEndpointRow>> {
+        sqlx::query_as::<_, DatabaseEndpointRow>(
+            "SELECT id, project_id, role, engine, host, port, database_name, username, ssl_mode,
+                    credential_ref, last_test_state, last_test_at, created_at, updated_at
+             FROM database_endpoints WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| db_error("reading database endpoint", error))
+    }
+
+    pub async fn database_endpoint_list(
+        &self,
+        project_id: &str,
+    ) -> Result<Vec<DatabaseEndpointRow>> {
+        sqlx::query_as::<_, DatabaseEndpointRow>(
+            "SELECT id, project_id, role, engine, host, port, database_name, username, ssl_mode,
+                    credential_ref, last_test_state, last_test_at, created_at, updated_at
+             FROM database_endpoints WHERE project_id = ? ORDER BY role, created_at",
+        )
+        .bind(project_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| db_error("listing database endpoints", error))
+    }
+
+    pub async fn database_endpoint_delete(&self, id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM database_endpoints WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_error("deleting database endpoint", error))?;
+        Ok(())
+    }
+
+    pub async fn database_endpoint_set_test(&self, id: &str, state: &str, at: &str) -> Result<()> {
+        sqlx::query(
+            "UPDATE database_endpoints SET last_test_state = ?, last_test_at = ?, updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(state)
+        .bind(at)
+        .bind(now_iso())
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("updating database endpoint test", error))?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn database_migration_create(
+        &self,
+        run_id: &str,
+        project_id: &str,
+        source_endpoint_id: Option<&str>,
+        target_endpoint_id: Option<&str>,
+        source_version: &str,
+        target_version: &str,
+        source_fingerprint: &str,
+        options_json: &str,
+    ) -> Result<DatabaseMigrationRow> {
+        let id = new_id();
+        let timestamp = now_iso();
+        sqlx::query(
+            "INSERT INTO database_migrations
+             (id, run_id, project_id, source_endpoint_id, target_endpoint_id, source_version,
+              target_version, source_fingerprint, options_json, state, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?)",
+        )
+        .bind(&id)
+        .bind(run_id)
+        .bind(project_id)
+        .bind(source_endpoint_id)
+        .bind(target_endpoint_id)
+        .bind(source_version)
+        .bind(target_version)
+        .bind(source_fingerprint)
+        .bind(options_json)
+        .bind(&timestamp)
+        .bind(&timestamp)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("creating database migration", error))?;
+        self.database_migration_get(&id)
+            .await?
+            .ok_or_else(|| CoreError::NotFound("database migration".into()))
+    }
+
+    pub async fn database_migration_get(&self, id: &str) -> Result<Option<DatabaseMigrationRow>> {
+        sqlx::query_as::<_, DatabaseMigrationRow>(
+            "SELECT id, run_id, project_id, source_endpoint_id, target_endpoint_id, source_version,
+                    target_version, source_fingerprint, target_fingerprint, options_json, state,
+                    created_at, updated_at
+             FROM database_migrations WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| db_error("reading database migration", error))
+    }
+
+    pub async fn run_for_plan_version(&self, version_id: &str) -> Result<Option<RunRow>> {
+        sqlx::query_as::<_, RunRow>(
+            "SELECT r.id, r.project_id, r.kind, r.state, r.strategy, r.plan_version_id,
+                    r.worktree_path, r.target_path, r.budget_usd, r.spent_usd, r.error,
+                    r.created_at, r.updated_at
+             FROM runs r
+             JOIN plans p ON p.run_id = r.id
+             JOIN plan_versions pv ON pv.plan_id = p.id
+             WHERE pv.id = ?",
+        )
+        .bind(version_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| db_error("reading run for plan version", error))
+    }
+
+    pub async fn database_migration_for_run(
+        &self,
+        run_id: &str,
+    ) -> Result<Option<DatabaseMigrationRow>> {
+        sqlx::query_as::<_, DatabaseMigrationRow>(
+            "SELECT id, run_id, project_id, source_endpoint_id, target_endpoint_id, source_version,
+                    target_version, source_fingerprint, target_fingerprint, options_json, state,
+                    created_at, updated_at
+             FROM database_migrations WHERE run_id = ? ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(run_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| db_error("reading database migration by run", error))
+    }
+
+    pub async fn database_migration_set_state(&self, id: &str, state: &str) -> Result<()> {
+        sqlx::query("UPDATE database_migrations SET state = ?, updated_at = ? WHERE id = ?")
+            .bind(state)
+            .bind(now_iso())
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_error("updating database migration state", error))?;
+        Ok(())
+    }
+
+    pub async fn database_objects_replace(
+        &self,
+        run_id: &str,
+        objects: &[(String, String, String, String, String, String, String)],
+    ) -> Result<()> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|error| db_error("beginning database objects transaction", error))?;
+        sqlx::query("DELETE FROM database_objects WHERE run_id = ?")
+            .bind(run_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| db_error("clearing database objects", error))?;
+        for (id, object_type, source_name, target_name, status, risk, payload) in objects {
+            sqlx::query(
+                "INSERT INTO database_objects
+                 (id, run_id, object_type, source_name, target_name, status, risk, payload, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(id)
+            .bind(run_id)
+            .bind(object_type)
+            .bind(source_name)
+            .bind(target_name)
+            .bind(status)
+            .bind(risk)
+            .bind(payload)
+            .bind(now_iso())
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| db_error("creating database object", error))?;
+        }
+        tx.commit()
+            .await
+            .map_err(|error| db_error("committing database objects", error))?;
+        Ok(())
+    }
+
+    pub async fn database_objects_list(&self, run_id: &str) -> Result<Vec<DatabaseObjectRow>> {
+        sqlx::query_as::<_, DatabaseObjectRow>(
+            "SELECT id, run_id, object_type, source_name, target_name, status, risk, payload, created_at
+             FROM database_objects WHERE run_id = ? ORDER BY source_name",
+        )
+        .bind(run_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| db_error("listing database objects", error))
+    }
+
+    pub async fn database_snapshot_save(
+        &self,
+        run_id: &str,
+        kind: &str,
+        fingerprint: &str,
+        payload: &str,
+    ) -> Result<String> {
+        let id = new_id();
+        sqlx::query(
+            "INSERT INTO database_snapshots (id, run_id, kind, fingerprint, payload, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(run_id)
+        .bind(kind)
+        .bind(fingerprint)
+        .bind(payload)
+        .bind(now_iso())
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("saving database snapshot", error))?;
+        Ok(id)
+    }
+
+    pub async fn database_snapshot_latest(
+        &self,
+        run_id: &str,
+        kind: &str,
+    ) -> Result<Option<(String, String)>> {
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT fingerprint, payload FROM database_snapshots
+             WHERE run_id = ? AND kind = ? ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(run_id)
+        .bind(kind)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| db_error("reading database snapshot", error))
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    pub async fn database_findings_replace(
+        &self,
+        run_id: &str,
+        findings: &[(
+            String,
+            Option<String>,
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+        )],
+    ) -> Result<()> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|error| db_error("beginning findings transaction", error))?;
+        sqlx::query("DELETE FROM database_findings WHERE run_id = ?")
+            .bind(run_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| db_error("clearing database findings", error))?;
+        for (finding_id, object_name, rule_id, severity, title, detail, file, line, proposed_fix) in
+            findings
+        {
+            let timestamp = now_iso();
+            sqlx::query(
+                "INSERT INTO database_findings
+                 (id, run_id, finding_id, object_name, rule_id, severity, title, detail, file, line,
+                  proposed_fix, decision, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+            )
+            .bind(new_id())
+            .bind(run_id)
+            .bind(finding_id)
+            .bind(object_name)
+            .bind(rule_id)
+            .bind(severity)
+            .bind(title)
+            .bind(detail)
+            .bind(file)
+            .bind(line)
+            .bind(proposed_fix)
+            .bind(&timestamp)
+            .bind(&timestamp)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| db_error("creating database finding", error))?;
+        }
+        tx.commit()
+            .await
+            .map_err(|error| db_error("committing findings", error))?;
+        Ok(())
+    }
+
+    pub async fn database_findings_list(&self, run_id: &str) -> Result<Vec<DatabaseFindingRow>> {
+        sqlx::query_as::<_, DatabaseFindingRow>(
+            "SELECT id, run_id, finding_id, object_name, rule_id, severity, title, detail, file,
+                    line, proposed_fix, decision, decision_note, created_at, updated_at
+             FROM database_findings WHERE run_id = ?
+             ORDER BY CASE severity WHEN 'blocker' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+                      rule_id, file, line",
+        )
+        .bind(run_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| db_error("listing database findings", error))
+    }
+
+    pub async fn database_finding_decide(
+        &self,
+        id: &str,
+        decision: &str,
+        note: Option<&str>,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE database_findings SET decision = ?, decision_note = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(decision)
+        .bind(note)
+        .bind(now_iso())
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("deciding database finding", error))?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn database_validation_insert(
+        &self,
+        migration_id: &str,
+        object_name: Option<&str>,
+        level: i64,
+        kind: &str,
+        state: &str,
+        expected: Option<&str>,
+        actual: Option<&str>,
+        detail: Option<&str>,
+    ) -> Result<DatabaseValidationRow> {
+        let id = new_id();
+        sqlx::query(
+            "INSERT INTO database_validations
+             (id, migration_id, object_name, level, kind, state, expected, actual, detail, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(migration_id)
+        .bind(object_name)
+        .bind(level)
+        .bind(kind)
+        .bind(state)
+        .bind(expected)
+        .bind(actual)
+        .bind(detail)
+        .bind(now_iso())
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("recording database validation", error))?;
+        sqlx::query_as::<_, DatabaseValidationRow>(
+            "SELECT id, migration_id, object_name, level, kind, state, expected, actual, detail, created_at
+             FROM database_validations WHERE id = ?",
+        )
+        .bind(&id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| db_error("reading database validation", error))
+    }
+
+    pub async fn database_validations_list(
+        &self,
+        migration_id: &str,
+    ) -> Result<Vec<DatabaseValidationRow>> {
+        sqlx::query_as::<_, DatabaseValidationRow>(
+            "SELECT id, migration_id, object_name, level, kind, state, expected, actual, detail, created_at
+             FROM database_validations WHERE migration_id = ? ORDER BY created_at, id, level",
+        )
+        .bind(migration_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| db_error("listing database validations", error))
+    }
+
+    pub async fn database_manual_object_save(
+        &self,
+        migration_id: &str,
+        object_type: &str,
+        object_name: &str,
+        target_sql: &str,
+    ) -> Result<DatabaseManualObjectRow> {
+        let timestamp = now_iso();
+        sqlx::query(
+            "INSERT INTO database_manual_objects
+             (id, migration_id, object_type, object_name, target_sql, state, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 'draft', ?, ?)
+             ON CONFLICT(migration_id, object_type, object_name) DO UPDATE SET
+               target_sql = excluded.target_sql,
+               state = 'draft',
+               validation = NULL,
+               updated_at = excluded.updated_at",
+        )
+        .bind(new_id())
+        .bind(migration_id)
+        .bind(object_type)
+        .bind(object_name)
+        .bind(target_sql)
+        .bind(&timestamp)
+        .bind(&timestamp)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("saving manual database object", error))?;
+        sqlx::query_as::<_, DatabaseManualObjectRow>(
+            "SELECT id, migration_id, object_type, object_name, target_sql, state, validation,
+                    created_at, updated_at
+             FROM database_manual_objects
+             WHERE migration_id = ? AND object_type = ? AND object_name = ?",
+        )
+        .bind(migration_id)
+        .bind(object_type)
+        .bind(object_name)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| db_error("reading manual database object", error))
+    }
+
+    pub async fn database_manual_object_get(
+        &self,
+        id: &str,
+    ) -> Result<Option<DatabaseManualObjectRow>> {
+        sqlx::query_as::<_, DatabaseManualObjectRow>(
+            "SELECT id, migration_id, object_type, object_name, target_sql, state, validation,
+                    created_at, updated_at
+             FROM database_manual_objects WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| db_error("reading manual database object", error))
+    }
+
+    pub async fn database_manual_objects_list(
+        &self,
+        migration_id: &str,
+    ) -> Result<Vec<DatabaseManualObjectRow>> {
+        sqlx::query_as::<_, DatabaseManualObjectRow>(
+            "SELECT id, migration_id, object_type, object_name, target_sql, state, validation,
+                    created_at, updated_at
+             FROM database_manual_objects WHERE migration_id = ? ORDER BY object_type, object_name",
+        )
+        .bind(migration_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| db_error("listing manual database objects", error))
+    }
+
+    pub async fn database_manual_object_set_state(
+        &self,
+        id: &str,
+        state: &str,
+        validation: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE database_manual_objects SET state = ?, validation = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(state)
+        .bind(validation)
+        .bind(now_iso())
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("updating manual database object", error))?;
+        Ok(())
+    }
+
+    pub async fn endpoint_scan_create(
+        &self,
+        project_id: &str,
+        tree_hash: &str,
+        route_count: i64,
+    ) -> Result<EndpointScanRow> {
+        let id = new_id();
+        sqlx::query(
+            "INSERT INTO api_endpoint_scans (id, project_id, tree_hash, route_count, status, created_at)
+             VALUES (?, ?, ?, ?, 'completed', ?)",
+        )
+        .bind(&id)
+        .bind(project_id)
+        .bind(tree_hash)
+        .bind(route_count)
+        .bind(now_iso())
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("creating endpoint scan", error))?;
+        sqlx::query_as::<_, EndpointScanRow>(
+            "SELECT id, project_id, tree_hash, route_count, status, created_at
+             FROM api_endpoint_scans WHERE id = ?",
+        )
+        .bind(&id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| db_error("reading endpoint scan", error))
+    }
+
+    pub async fn endpoint_scan_latest(&self, project_id: &str) -> Result<Option<EndpointScanRow>> {
+        sqlx::query_as::<_, EndpointScanRow>(
+            "SELECT id, project_id, tree_hash, route_count, status, created_at
+             FROM api_endpoint_scans WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT 1",
+        )
+        .bind(project_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| db_error("reading latest endpoint scan", error))
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    pub async fn endpoints_upsert_scan(
+        &self,
+        project_id: &str,
+        scan_id: &str,
+        endpoints: &[(
+            String,
+            String,
+            Option<String>,
+            String,
+            String,
+            i64,
+            f64,
+            String,
+            Option<String>,
+            String,
+        )],
+    ) -> Result<()> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|error| db_error("beginning endpoint scan transaction", error))?;
+        let timestamp = now_iso();
+        sqlx::query("UPDATE api_endpoints SET is_active = 0, updated_at = ? WHERE project_id = ?")
+            .bind(&timestamp)
+            .bind(project_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| db_error("deactivating endpoints from previous scan", error))?;
+        for (
+            method,
+            path,
+            handler,
+            middleware_json,
+            source,
+            line,
+            confidence,
+            params_json,
+            body_schema_json,
+            fingerprint,
+        ) in endpoints
+        {
+            sqlx::query(
+                "INSERT INTO api_endpoints
+                 (id, project_id, scan_id, method, path, handler, middleware_json, source, line,
+                  confidence, params_json, body_schema_json, fingerprint, is_active,
+                  first_seen_at, last_seen_at, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+                 ON CONFLICT(project_id, method, path) DO UPDATE SET
+                   scan_id = excluded.scan_id,
+                   handler = excluded.handler,
+                   middleware_json = excluded.middleware_json,
+                   source = excluded.source,
+                   line = excluded.line,
+                   confidence = excluded.confidence,
+                   params_json = excluded.params_json,
+                   body_schema_json = excluded.body_schema_json,
+                   fingerprint = excluded.fingerprint,
+                   is_active = 1,
+                   last_seen_at = excluded.last_seen_at,
+                   updated_at = excluded.updated_at",
+            )
+            .bind(new_id())
+            .bind(project_id)
+            .bind(scan_id)
+            .bind(method)
+            .bind(path)
+            .bind(handler)
+            .bind(middleware_json)
+            .bind(source)
+            .bind(line)
+            .bind(confidence)
+            .bind(params_json)
+            .bind(body_schema_json)
+            .bind(fingerprint)
+            .bind(&timestamp)
+            .bind(&timestamp)
+            .bind(&timestamp)
+            .bind(&timestamp)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| db_error("upserting endpoint", error))?;
+        }
+        tx.commit()
+            .await
+            .map_err(|error| db_error("committing endpoint scan", error))?;
+        Ok(())
+    }
+
+    pub async fn api_endpoints_list(
+        &self,
+        project_id: &str,
+        active_only: bool,
+    ) -> Result<Vec<ApiEndpointRow>> {
+        let query = if active_only {
+            "SELECT id, project_id, scan_id, method, path, handler, middleware_json, source, line,
+                    confidence, params_json, body_schema_json, fingerprint, is_active,
+                    first_seen_at, last_seen_at, created_at, updated_at
+             FROM api_endpoints WHERE project_id = ? AND is_active = 1
+             ORDER BY method, path"
+        } else {
+            "SELECT id, project_id, scan_id, method, path, handler, middleware_json, source, line,
+                    confidence, params_json, body_schema_json, fingerprint, is_active,
+                    first_seen_at, last_seen_at, created_at, updated_at
+             FROM api_endpoints WHERE project_id = ?
+             ORDER BY is_active DESC, method, path"
+        };
+        sqlx::query_as::<_, ApiEndpointRow>(query)
+            .bind(project_id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| db_error("listing endpoints", error))
+    }
+
+    pub async fn api_endpoint_get(&self, id: &str) -> Result<Option<ApiEndpointRow>> {
+        sqlx::query_as::<_, ApiEndpointRow>(
+            "SELECT id, project_id, scan_id, method, path, handler, middleware_json, source, line,
+                    confidence, params_json, body_schema_json, fingerprint, is_active,
+                    first_seen_at, last_seen_at, created_at, updated_at
+             FROM api_endpoints WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| db_error("reading endpoint", error))
+    }
+
+    pub async fn endpoint_test_run_insert(
+        &self,
+        endpoint_id: &str,
+        base_url: &str,
+        request_json: &str,
+        response_status: Option<i64>,
+        duration_ms: Option<i64>,
+        response_excerpt: Option<String>,
+        error: Option<String>,
+    ) -> Result<EndpointTestRunRow> {
+        let id = new_id();
+        sqlx::query(
+            "INSERT INTO api_endpoint_test_runs
+             (id, endpoint_id, base_url, request_json, response_status, duration_ms,
+              response_excerpt, error, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(endpoint_id)
+        .bind(base_url)
+        .bind(request_json)
+        .bind(response_status)
+        .bind(duration_ms)
+        .bind(response_excerpt)
+        .bind(error)
+        .bind(now_iso())
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("recording endpoint test run", error))?;
+        sqlx::query_as::<_, EndpointTestRunRow>(
+            "SELECT id, endpoint_id, base_url, request_json, response_status, duration_ms,
+                    response_excerpt, error, created_at
+             FROM api_endpoint_test_runs WHERE id = ?",
+        )
+        .bind(&id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| db_error("reading endpoint test run", error))
+    }
+
+    pub async fn api_endpoint_test_runs_list(
+        &self,
+        endpoint_id: &str,
+        limit: i64,
+    ) -> Result<Vec<EndpointTestRunRow>> {
+        sqlx::query_as::<_, EndpointTestRunRow>(
+            "SELECT id, endpoint_id, base_url, request_json, response_status, duration_ms,
+                    response_excerpt, error, created_at
+             FROM api_endpoint_test_runs WHERE endpoint_id = ?
+             ORDER BY created_at DESC, id DESC LIMIT ?",
+        )
+        .bind(endpoint_id)
+        .bind(limit.clamp(1, 200))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| db_error("listing endpoint test runs", error))
+    }
+
+    pub async fn api_auth_profile_create(
+        &self,
+        project_id: &str,
+        name: &str,
+        credential_ref: &str,
+        header_name: &str,
+        scheme: &str,
+    ) -> Result<ApiAuthProfileRow> {
+        let timestamp = now_iso();
+        sqlx::query(
+            "INSERT INTO api_auth_profiles
+             (id, project_id, name, credential_ref, header_name, scheme, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(project_id, name) DO UPDATE SET
+               credential_ref = excluded.credential_ref,
+               header_name = excluded.header_name,
+               scheme = excluded.scheme,
+               updated_at = excluded.updated_at",
+        )
+        .bind(new_id())
+        .bind(project_id)
+        .bind(name)
+        .bind(credential_ref)
+        .bind(header_name)
+        .bind(scheme)
+        .bind(&timestamp)
+        .bind(&timestamp)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("creating api auth profile", error))?;
+        sqlx::query_as::<_, ApiAuthProfileRow>(
+            "SELECT id, project_id, name, credential_ref, header_name, scheme, created_at, updated_at
+             FROM api_auth_profiles WHERE project_id = ? AND name = ?",
+        )
+        .bind(project_id)
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| db_error("reading api auth profile", error))
+    }
+
+    pub async fn api_auth_profiles_list(&self, project_id: &str) -> Result<Vec<ApiAuthProfileRow>> {
+        sqlx::query_as::<_, ApiAuthProfileRow>(
+            "SELECT id, project_id, name, credential_ref, header_name, scheme, created_at, updated_at
+             FROM api_auth_profiles WHERE project_id = ? ORDER BY name",
+        )
+        .bind(project_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| db_error("listing api auth profiles", error))
+    }
+
+    pub async fn api_auth_profile_get(&self, id: &str) -> Result<Option<ApiAuthProfileRow>> {
+        sqlx::query_as::<_, ApiAuthProfileRow>(
+            "SELECT id, project_id, name, credential_ref, header_name, scheme, created_at, updated_at
+             FROM api_auth_profiles WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| db_error("reading api auth profile", error))
+    }
+
+    pub async fn api_auth_profile_delete(&self, id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM api_auth_profiles WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_error("deleting api auth profile", error))?;
+        Ok(())
+    }
+
+    pub async fn database_cutover_create(
+        &self,
+        migration_id: &str,
+        state: &str,
+        evidence_json: &str,
+    ) -> Result<DatabaseCutoverRow> {
+        let id = new_id();
+        sqlx::query(
+            "INSERT INTO database_cutovers
+             (id, migration_id, state, evidence_json, created_at)
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(migration_id)
+        .bind(state)
+        .bind(evidence_json)
+        .bind(now_iso())
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("creating database cutover", error))?;
+        self.database_cutover_latest(migration_id)
+            .await?
+            .ok_or_else(|| CoreError::NotFound("database cutover".into()))
+    }
+
+    pub async fn database_cutover_latest(
+        &self,
+        migration_id: &str,
+    ) -> Result<Option<DatabaseCutoverRow>> {
+        sqlx::query_as::<_, DatabaseCutoverRow>(
+            "SELECT id, migration_id, state, freeze_at, final_copy_at, switch_at, rollback_at,
+                    evidence_json, created_at
+             FROM database_cutovers WHERE migration_id = ? ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(migration_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| db_error("reading database cutover", error))
+    }
+
+    pub async fn database_cutover_set_state(
+        &self,
+        id: &str,
+        state: &str,
+        evidence_json: &str,
+    ) -> Result<()> {
+        sqlx::query("UPDATE database_cutovers SET state = ?, evidence_json = ? WHERE id = ?")
+            .bind(state)
+            .bind(evidence_json)
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_error("updating database cutover", error))?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3416,6 +4293,95 @@ mod tests {
                 .await
                 .expect("project skills")
                 .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn stores_database_endpoints_migrations_and_finding_decisions() {
+        let db = Db::in_memory().await.expect("db");
+        let project = db
+            .project_create("demo", "/tmp/demo", "/tmp/demo", true, None, None)
+            .await
+            .expect("project");
+        let source = db
+            .database_endpoint_create(
+                "endpoint-source",
+                &project.id,
+                "source",
+                "mysql",
+                "127.0.0.1",
+                3306,
+                "app",
+                "reader",
+                "prefer",
+                Some("endpoint-source"),
+            )
+            .await
+            .expect("source");
+        assert_eq!(source.engine, "mysql");
+        assert_eq!(
+            db.database_endpoint_list(&project.id)
+                .await
+                .expect("list")
+                .len(),
+            1
+        );
+
+        let run = db
+            .run_create(&project.id, "db_migration", None)
+            .await
+            .expect("run");
+        let migration = db
+            .database_migration_create(
+                &run.id,
+                &project.id,
+                Some(&source.id),
+                None,
+                "mysql 8.4",
+                "18",
+                "fingerprint",
+                "{}",
+            )
+            .await
+            .expect("migration");
+        assert_eq!(migration.state, "planned");
+        assert_eq!(
+            db.database_migration_for_run(&run.id)
+                .await
+                .expect("by run")
+                .expect("migration")
+                .id,
+            migration.id
+        );
+
+        let findings = vec![(
+            "finding-1".to_string(),
+            Some("posts".to_string()),
+            "enum".to_string(),
+            "high".to_string(),
+            "Enum".to_string(),
+            "Needs mapping".to_string(),
+            Some("app/Models/Post.php".to_string()),
+            Some(3),
+            Some("Use text + CHECK".to_string()),
+        )];
+        db.database_findings_replace(&run.id, &findings)
+            .await
+            .expect("findings");
+        let rows = db
+            .database_findings_list(&run.id)
+            .await
+            .expect("list findings");
+        assert_eq!(rows.len(), 1);
+        db.database_finding_decide(&rows[0].id, "deviation", Some("approved by reviewer"))
+            .await
+            .expect("decision");
+        assert_eq!(
+            db.database_findings_list(&run.id)
+                .await
+                .expect("list findings")[0]
+                .decision,
+            "deviation"
         );
     }
 }

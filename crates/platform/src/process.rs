@@ -7,7 +7,7 @@ use std::{
 use forge_core::{CoreError, Result};
 use serde::{Deserialize, Serialize};
 use tokio::{
-    io::{AsyncBufReadExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
     process::Command,
     sync::mpsc,
 };
@@ -24,6 +24,10 @@ pub struct CommandSpec {
     /// Environment variables for the child only. Never persisted or logged.
     #[serde(default)]
     pub env: Vec<(String, String)>,
+    /// Optional stdin payload. Kept out of argv so secrets never appear in
+    /// process listings. Not part of `ProcessOutput`.
+    #[serde(default, skip_serializing)]
+    pub stdin_data: Option<Vec<u8>>,
 }
 
 impl CommandSpec {
@@ -34,6 +38,7 @@ impl CommandSpec {
             cwd: None,
             timeout_secs: 120,
             env: Vec::new(),
+            stdin_data: None,
         }
     }
 
@@ -63,6 +68,11 @@ impl CommandSpec {
 
     pub fn env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.env.push((key.into(), value.into()));
+        self
+    }
+
+    pub fn stdin_bytes(mut self, data: impl Into<Vec<u8>>) -> Self {
+        self.stdin_data = Some(data.into());
         self
     }
 }
@@ -123,10 +133,27 @@ fn prepare(spec: &CommandSpec) -> (String, Vec<String>) {
     }
 }
 
+fn spawn_stdin_writer(
+    child: &mut tokio::process::Child,
+    spec: &CommandSpec,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let data = spec.stdin_data.clone()?;
+    let mut stdin = child.stdin.take()?;
+    Some(tokio::spawn(async move {
+        use tokio::io::AsyncWriteExt as _;
+        let _ = stdin.write_all(&data).await;
+        let _ = stdin.flush().await;
+    }))
+}
+
 fn configure(command: &mut Command, spec: &CommandSpec, arguments: &[String]) {
     command
         .args(arguments)
-        .stdin(Stdio::null())
+        .stdin(if spec.stdin_data.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -151,9 +178,10 @@ pub async fn run(spec: &CommandSpec) -> Result<ProcessOutput> {
     }
 
     let started = Instant::now();
-    let child = command
+    let mut child = command
         .spawn()
         .map_err(|error| CoreError::Other(format!("failed to start {}: {error}", spec.program)))?;
+    let _stdin_task = spawn_stdin_writer(&mut child, spec);
 
     let waited = tokio::time::timeout(
         Duration::from_secs(spec.timeout_secs.max(1)),
@@ -189,9 +217,192 @@ pub async fn run(spec: &CommandSpec) -> Result<ProcessOutput> {
     }
 }
 
+fn push_tail(target: &mut String, line: &str, retain_bytes: usize) {
+    if retain_bytes == 0 {
+        return;
+    }
+    if !target.is_empty() {
+        target.push('\n');
+    }
+    target.push_str(line);
+    if target.len() > retain_bytes {
+        let wanted = target.len() - retain_bytes;
+        let cut = target[wanted..]
+            .char_indices()
+            .next()
+            .map(|(index, _)| wanted + index)
+            .unwrap_or(target.len());
+        target.drain(..cut);
+    }
+}
+
 /// Like [`run`], but streams each output line to `on_line` as it arrives.
 /// `on_line(line, is_stderr)` can be used to emit progress events.
-pub async fn run_streaming<F>(spec: &CommandSpec, mut on_line: F) -> Result<ProcessOutput>
+pub async fn run_streaming<F>(spec: &CommandSpec, on_line: F) -> Result<ProcessOutput>
+where
+    F: FnMut(&str, bool) + Send,
+{
+    run_streaming_inner(spec, on_line, usize::MAX).await
+}
+
+/// Streams lines to `on_line` but retains at most `max_bytes_per_stream` in
+/// the returned output (the tail of each stream). Use this for data-plane
+/// commands so a large table cannot exhaust memory.
+pub async fn run_streaming_bounded<F>(
+    spec: &CommandSpec,
+    max_bytes_per_stream: usize,
+    on_line: F,
+) -> Result<ProcessOutput>
+where
+    F: FnMut(&str, bool) + Send,
+{
+    run_streaming_inner(spec, on_line, max_bytes_per_stream).await
+}
+
+fn push_tail_bytes(target: &mut Vec<u8>, chunk: &[u8], retain_bytes: usize) {
+    if retain_bytes == 0 {
+        return;
+    }
+    target.extend_from_slice(chunk);
+    if target.len() > retain_bytes {
+        target.drain(..target.len() - retain_bytes);
+    }
+}
+
+/// Streams raw byte chunks to `on_chunk` without ever materializing a whole
+/// line. The returned output retains at most the tail bytes per stream.
+pub async fn run_streaming_chunks<F>(
+    spec: &CommandSpec,
+    retain_bytes: usize,
+    mut on_chunk: F,
+) -> Result<ProcessOutput>
+where
+    F: FnMut(&[u8], bool) + Send,
+{
+    let duration = Duration::from_secs(spec.timeout_secs.max(1));
+    let (program, arguments) = prepare(spec);
+    let mut command = Command::new(&program);
+    configure(&mut command, spec, &arguments);
+    if let Some(dir) = &spec.cwd {
+        if !dir.exists() {
+            return Err(CoreError::Invalid(format!(
+                "working directory does not exist: {}",
+                dir.display()
+            )));
+        }
+        command.current_dir(dir);
+    }
+    let started = Instant::now();
+    let mut child = command
+        .spawn()
+        .map_err(|error| CoreError::Other(format!("failed to start {}: {error}", spec.program)))?;
+    let _stdin_task = spawn_stdin_writer(&mut child, spec);
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| CoreError::Other("failed to capture stdout".into()))?;
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| CoreError::Other("failed to capture stderr".into()))?;
+    let (sender, mut receiver) = mpsc::channel::<(bool, Vec<u8>)>(1024);
+    let err_sender = sender.clone();
+    let out_task = tokio::spawn(async move {
+        let mut buffer = [0u8; 8192];
+        loop {
+            match stdout.read(&mut buffer).await {
+                Ok(0) | Err(_) => break,
+                Ok(count) => {
+                    if sender
+                        .send((false, buffer[..count].to_vec()))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    let err_task = tokio::spawn(async move {
+        let mut buffer = [0u8; 8192];
+        loop {
+            match stderr.read(&mut buffer).await {
+                Ok(0) | Err(_) => break,
+                Ok(count) => {
+                    if err_sender
+                        .send((true, buffer[..count].to_vec()))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    let deadline = Instant::now() + duration;
+    let mut timed_out = false;
+    let exit_code: Option<i32>;
+    let mut stdout_tail: Vec<u8> = Vec::new();
+    let mut stderr_tail: Vec<u8> = Vec::new();
+    loop {
+        tokio::select! {
+            biased;
+            _ = tokio::time::sleep_until(deadline.into()) => {
+                timed_out = true;
+                let _ = child.kill().await;
+                exit_code = child.wait().await.ok().and_then(|status| status.code());
+                break;
+            }
+            message = receiver.recv() => {
+                match message {
+                    Some((is_stderr, chunk)) => {
+                        on_chunk(&chunk, is_stderr);
+                        if is_stderr {
+                            push_tail_bytes(&mut stderr_tail, &chunk, retain_bytes);
+                        } else {
+                            push_tail_bytes(&mut stdout_tail, &chunk, retain_bytes);
+                        }
+                    }
+                    None => {
+                        exit_code = child.wait().await.ok().and_then(|status| status.code());
+                        break;
+                    }
+                }
+            }
+            result = child.wait() => {
+                exit_code = result.ok().and_then(|status| status.code());
+                break;
+            }
+        }
+    }
+    out_task.abort();
+    err_task.abort();
+    let _ = out_task.await;
+    let _ = err_task.await;
+    Ok(ProcessOutput {
+        program: spec.program.clone(),
+        args: spec.args.clone(),
+        success: exit_code == Some(0) && !timed_out,
+        code: exit_code,
+        stdout: String::from_utf8_lossy(&stdout_tail).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr_tail).into_owned(),
+        duration_ms: started.elapsed().as_millis(),
+        timed_out,
+    })
+}
+
+/// Runs a command retaining at most `max_bytes_per_stream` of tail output.
+pub async fn run_bounded(spec: &CommandSpec, max_bytes_per_stream: usize) -> Result<ProcessOutput> {
+    run_streaming_bounded(spec, max_bytes_per_stream, |_, _| {}).await
+}
+
+async fn run_streaming_inner<F>(
+    spec: &CommandSpec,
+    mut on_line: F,
+    retain_bytes: usize,
+) -> Result<ProcessOutput>
 where
     F: FnMut(&str, bool) + Send,
 {
@@ -212,6 +423,7 @@ where
     let mut child = command
         .spawn()
         .map_err(|error| CoreError::Other(format!("failed to start {}: {error}", spec.program)))?;
+    let _stdin_task = spawn_stdin_writer(&mut child, spec);
     let stdout = child
         .stdout
         .take()
@@ -240,41 +452,39 @@ where
         }
     });
 
-    let waited = tokio::time::timeout(
-        Duration::from_secs(spec.timeout_secs.max(1)),
-        async {
-            let status_future = child.wait();
-            tokio::pin!(status_future);
-            let mut status = None;
-            let mut stdout_text = String::new();
-            let mut stderr_text = String::new();
-            loop {
-                tokio::select! {
-                    maybe = receiver.recv() => {
-                        match maybe {
-                            Some((is_stderr, line)) => {
-                                on_line(&line, is_stderr);
-                                let target = if is_stderr { &mut stderr_text } else { &mut stdout_text };
-                                if !target.is_empty() {
-                                    target.push('\n');
-                                }
-                                target.push_str(&line);
-                            }
-                            None => {
-                                if status.is_some() {
-                                    break;
-                                }
+    let waited = tokio::time::timeout(Duration::from_secs(spec.timeout_secs.max(1)), async {
+        let status_future = child.wait();
+        tokio::pin!(status_future);
+        let mut status = None;
+        let mut stdout_text = String::new();
+        let mut stderr_text = String::new();
+        loop {
+            tokio::select! {
+                maybe = receiver.recv() => {
+                    match maybe {
+                        Some((is_stderr, line)) => {
+                            on_line(&line, is_stderr);
+                            let target = if is_stderr {
+                                &mut stderr_text
+                            } else {
+                                &mut stdout_text
+                            };
+                            push_tail(target, &line, retain_bytes);
+                        }
+                        None => {
+                            if status.is_some() {
+                                break;
                             }
                         }
                     }
-                    result = &mut status_future, if status.is_none() => {
-                        status = Some(result?);
-                    }
+                }
+                result = &mut status_future, if status.is_none() => {
+                    status = Some(result?);
                 }
             }
-            Ok::<_, std::io::Error>((status, stdout_text, stderr_text))
-        },
-    )
+        }
+        Ok::<_, std::io::Error>((status, stdout_text, stderr_text))
+    })
     .await;
 
     match waited {

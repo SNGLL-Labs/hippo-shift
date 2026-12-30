@@ -113,17 +113,51 @@ pub fn hash_tree(root: &Path, options: &HashOptions) -> Result<TreeHash> {
     })
 }
 
+pub fn safe_file_stem(name: &str) -> String {
+    let slug = name
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+                character.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim_matches('_')
+        .chars()
+        .take(48)
+        .collect::<String>();
+    let base = if slug.is_empty() { "item" } else { &slug };
+    let suffix = &sha256_bytes(name.as_bytes())[..8];
+    format!("{base}-{suffix}")
+}
+
 /// Writes through a temporary file so a crash never leaves a half-written file.
 pub fn atomic_write(path: &Path, contents: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let temporary: PathBuf = path.with_extension(format!("tmp-{}", forge_core::ids::new_id()));
-    std::fs::write(&temporary, contents)?;
+    {
+        let mut file = std::fs::File::create(&temporary)?;
+        use std::io::Write as _;
+        file.write_all(contents)?;
+        file.sync_all()?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600));
+    }
     if path.exists() {
         std::fs::remove_file(path)?;
     }
     std::fs::rename(&temporary, path)?;
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::File::open(parent).and_then(|dir| dir.sync_all());
+    }
     Ok(())
 }
 
@@ -165,6 +199,15 @@ mod tests {
         let second = hash_tree(dir.path(), &HashOptions::default()).expect("hash");
         assert_ne!(first.combined, second.combined);
         assert_eq!(first.file_count, 1);
+    }
+
+    #[test]
+    fn safe_file_stem_neutralizes_traversal() {
+        let stem = safe_file_stem("../../evil/table");
+        assert!(!stem.contains('/') && !stem.contains('\\') && !stem.contains(".."));
+        assert!(stem.len() <= 57);
+        assert_eq!(safe_file_stem("posts"), safe_file_stem("posts"));
+        assert_ne!(safe_file_stem("a/b"), safe_file_stem("a-b"));
     }
 
     #[test]

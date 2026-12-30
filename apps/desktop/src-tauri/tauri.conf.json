@@ -1,7 +1,7 @@
 {
     "$schema":  "https://schema.tauri.app/config/2",
     "productName":  "Hippo Shift",
-    "version":  "0.2.0",
+                                 "version":  "0.3.0",
     "identifier":  "ai.hipposhift.desktop",
     "build":  {
                   "beforeDevCommand":  "pnpm dev",
@@ -23,7 +23,7 @@
                                 }
                             ],
                 "security":  {
-                                 "csp":  "default-src \u0027self\u0027; img-src \u0027self\u0027 data: blob:; style-src \u0027self\u0027 \u0027unsafe-inline\u0027; font-src \u0027self\u0027 data:; script-src \u0027self\u0027 \u0027unsafe-eval\u0027; worker-src \u0027self\u0027 blob:; connect-src \u0027self\u0027 ipc: http://ipc.localhost"
+                                 "csp":  "default-src \u0027self\u0027; img-src \u0027self\u0027 data: blob:; style-src \u0027self\u0027 \u0027unsafe-inline\u0027; font-src \u0027self\u0027 data:; script-src \u0027self\u0027 \u0027wasm-unsafe-eval\u0027; worker-src \u0027self\u0027 blob:; connect-src \u0027self\u0027 ipc: http://ipc.localhost"
                              }
             },
     "bundle":  {
@@ -43,7 +43,7 @@
                },
     "plugins":  {
                     "updater":  {
-                                    "pubkey":  "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFDRjA0RUYxRTMzQjVCOTQKUldTVVd6dmo4VTd3SE4ySStzcWNuTmlqbnNlRlNlS1pBMjJDek1GRE9taWx2WktkMVlmaGl1MTAK",
+                                    "pubkey":  "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY2OEQyQkFFQ0UwQkUyQkEKUldTNjRndk9yaXVOWmpUM1FQSjh0SjZNQ0M3d0U3UHIycTZFVS85YkhTQTIvVG8zaTJybzI3eWYK",
                                     "endpoints":  [
                                                       "https://github.com/SNGLL-Labs/hippo-shift/releases/latest/download/latest.json"
                                                   ]

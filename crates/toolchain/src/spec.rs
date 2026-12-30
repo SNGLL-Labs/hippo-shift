@@ -19,10 +19,15 @@ pub enum ToolId {
     Flutter,
     Psql,
     Mysql,
+    PgDump,
+    PgRestore,
+    PgIsready,
+    Mysqldump,
+    Mysqladmin,
 }
 
 impl ToolId {
-    pub const ALL: [ToolId; 12] = [
+    pub const ALL: [ToolId; 17] = [
         ToolId::Php,
         ToolId::Composer,
         ToolId::LaravelCli,
@@ -35,6 +40,11 @@ impl ToolId {
         ToolId::Flutter,
         ToolId::Psql,
         ToolId::Mysql,
+        ToolId::PgDump,
+        ToolId::PgRestore,
+        ToolId::PgIsready,
+        ToolId::Mysqldump,
+        ToolId::Mysqladmin,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -51,6 +61,11 @@ impl ToolId {
             ToolId::Flutter => "flutter",
             ToolId::Psql => "psql",
             ToolId::Mysql => "mysql",
+            ToolId::PgDump => "pg_dump",
+            ToolId::PgRestore => "pg_restore",
+            ToolId::PgIsready => "pg_isready",
+            ToolId::Mysqldump => "mysqldump",
+            ToolId::Mysqladmin => "mysqladmin",
         }
     }
 }
@@ -126,7 +141,7 @@ static REGISTRY: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
             &["--version"],
             Some("1.99.0"),
             true,
-            "Laravel for Rust 0.2.0 requires Rust 1.99 or later.",
+            "Laravel for Rust requires Rust 1.99 or later.",
             InstallSpec::manual("Install rustup from https://rustup.rs and run rustup update."),
         ),
         tool(
@@ -210,6 +225,61 @@ static REGISTRY: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
             InstallSpec::windows("Oracle.MySQL")
                 .macos("mysql")
                 .linux("mysql-server"),
+        ),
+        tool(
+            ToolId::PgDump,
+            "pg_dump",
+            &["--version"],
+            Some("18.0.0"),
+            false,
+            "Optional: PostgreSQL backup and restore for database portability validation.",
+            InstallSpec::windows("PostgreSQL.PostgreSQL.18")
+                .macos("postgresql@18")
+                .linux("postgresql-client"),
+        ),
+        tool(
+            ToolId::PgRestore,
+            "pg_restore",
+            &["--version"],
+            Some("18.0.0"),
+            false,
+            "Optional: PostgreSQL restore for database portability validation.",
+            InstallSpec::windows("PostgreSQL.PostgreSQL.18")
+                .macos("postgresql@18")
+                .linux("postgresql-client"),
+        ),
+        tool(
+            ToolId::PgIsready,
+            "pg_isready",
+            &["--version"],
+            Some("18.0.0"),
+            false,
+            "Optional: PostgreSQL preflight and health checks.",
+            InstallSpec::windows("PostgreSQL.PostgreSQL.18")
+                .macos("postgresql@18")
+                .linux("postgresql-client"),
+        ),
+        tool(
+            ToolId::Mysqldump,
+            "mysqldump",
+            &["--version"],
+            Some("8.0.0"),
+            false,
+            "Optional: MySQL backup and data preflight for database portability.",
+            InstallSpec::windows("Oracle.MySQL")
+                .macos("mysql")
+                .linux("mysql-client"),
+        ),
+        tool(
+            ToolId::Mysqladmin,
+            "mysqladmin",
+            &["--version"],
+            Some("8.0.0"),
+            false,
+            "Optional: MySQL preflight and health checks.",
+            InstallSpec::windows("Oracle.MySQL")
+                .macos("mysql")
+                .linux("mysql-client"),
         ),
     ]
 });

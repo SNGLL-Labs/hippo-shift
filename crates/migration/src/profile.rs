@@ -28,17 +28,21 @@ fn default_verified() -> bool {
     true
 }
 
-pub const SUPPORTED_VERSIONS: &[&str] = &["0.2.0", "0.3.0"];
+pub const SUPPORTED_VERSIONS: &[&str] = &["0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0"];
 
 impl TargetProfile {
     pub fn embedded() -> Result<Self> {
-        Self::embedded_for("0.2.0")
+        Self::embedded_for("0.7.0")
     }
 
     pub fn embedded_for(version: &str) -> Result<Self> {
         let text = match version {
             "0.2.0" => include_str!("../../../target-profiles/laravel-rust/0.2.0.toml"),
             "0.3.0" => include_str!("../../../target-profiles/laravel-rust/0.3.0.toml"),
+            "0.4.0" => include_str!("../../../target-profiles/laravel-rust/0.4.0.toml"),
+            "0.5.0" => include_str!("../../../target-profiles/laravel-rust/0.5.0.toml"),
+            "0.6.0" => include_str!("../../../target-profiles/laravel-rust/0.6.0.toml"),
+            "0.7.0" => include_str!("../../../target-profiles/laravel-rust/0.7.0.toml"),
             other => {
                 return Err(CoreError::Unsupported(format!(
                     "unknown laravel-rust target profile {other}"
@@ -88,8 +92,10 @@ mod tests {
     fn loads_the_pinned_profile() {
         let profile = TargetProfile::embedded().expect("profile");
         assert_eq!(profile.crate_name, "laravel-rust");
-        assert_eq!(profile.version, "0.2.0");
-        assert_eq!(profile.version_req, "=0.2.0");
+        assert_eq!(profile.version, "0.7.0");
+        assert_eq!(profile.version_req, "=0.7.0");
+        assert!(profile.synthetic);
+        assert!(!profile.verified);
         assert!(profile.type_for("bigInteger").is_some());
         assert!(profile.import_for("model").is_some());
     }
@@ -111,13 +117,21 @@ mod tests {
         assert_eq!(profile.version, "0.3.0");
         assert!(profile.synthetic);
         assert!(!profile.verified);
-        assert_eq!(TargetProfile::available().expect("profiles").len(), 2);
+        assert_eq!(TargetProfile::available().expect("profiles").len(), 6);
+        for version in ["0.4.0", "0.5.0", "0.6.0", "0.7.0"] {
+            let profile = TargetProfile::embedded_for(version).expect("profile");
+            assert_eq!(profile.version, version);
+            assert_eq!(profile.version_req, format!("={version}"));
+            assert!(profile.synthetic);
+            assert!(!profile.verified);
+        }
     }
 
     #[test]
     fn rejects_other_crate_versions() {
         let profile = TargetProfile::embedded().expect("profile");
-        assert!(profile.is_supported_version("0.2.0"));
-        assert!(!profile.is_supported_version("0.3.0"));
+        assert!(profile.is_supported_version("0.7.0"));
+        assert!(!profile.is_supported_version("0.2.0"));
+        assert!(!profile.is_supported_version("0.8.0"));
     }
 }

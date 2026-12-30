@@ -35,7 +35,12 @@ impl Default for AppConfig {
                 "pnpm".to_string(),
                 "flutter".to_string(),
                 "psql".to_string(),
+                "pg_dump".to_string(),
+                "pg_restore".to_string(),
+                "pg_isready".to_string(),
                 "mysql".to_string(),
+                "mysqldump".to_string(),
+                "mysqladmin".to_string(),
             ],
         }
     }

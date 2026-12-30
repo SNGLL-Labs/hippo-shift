@@ -10,4 +10,7 @@ pub mod process;
 pub mod sandbox;
 
 pub use paths::{AppPaths, ensure_within};
-pub use process::{CommandSpec, ProcessOutput, find_executable, run, strip_ansi};
+pub use process::{
+    CommandSpec, ProcessOutput, find_executable, run, run_bounded, run_streaming,
+    run_streaming_bounded, run_streaming_chunks, strip_ansi,
+};

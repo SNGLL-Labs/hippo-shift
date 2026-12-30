@@ -21,7 +21,7 @@ pub const ENGINES: [DatabaseEngine; 6] = [
         label: "PostgreSQL",
         image: "postgres",
         internal_port: 5432,
-        default_version: "17",
+        default_version: "18",
         data_path: "/var/lib/postgresql/data",
     },
     DatabaseEngine {

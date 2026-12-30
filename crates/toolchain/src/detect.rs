@@ -34,8 +34,21 @@ pub async fn detect_all() -> Vec<ToolReport> {
     reports
 }
 
+fn resolve_path(spec: &ToolSpec, override_path: Option<&str>) -> Option<std::path::PathBuf> {
+    if let Some(raw) = override_path.filter(|value| !value.trim().is_empty())
+        && let Some(path) = find_executable(raw.trim())
+    {
+        return Some(path);
+    }
+    find_executable(spec.bin).or_else(|| known_location(spec.id))
+}
+
 pub async fn detect(spec: &ToolSpec) -> ToolReport {
-    let Some(path) = find_executable(spec.bin) else {
+    detect_with_override(spec, None).await
+}
+
+pub async fn detect_with_override(spec: &ToolSpec, override_path: Option<&str>) -> ToolReport {
+    let Some(path) = resolve_path(spec, override_path) else {
         return build(spec, "missing", None, None, None);
     };
     let executable = Some(path.to_string_lossy().to_string());
@@ -123,6 +136,131 @@ pub fn status_for(spec: &ToolSpec, installed: &Version) -> &'static str {
     }
 }
 
+fn newest_first(mut names: Vec<String>) -> Vec<String> {
+    names.sort_by(|left, right| {
+        let parsed = Version::parse(left)
+            .zip(Version::parse(right))
+            .map(|(a, b)| b.cmp(&a));
+        parsed.unwrap_or_else(|| right.cmp(left))
+    });
+    names
+}
+
+fn flutter_bin_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(root) = std::env::var("FLUTTER_ROOT")
+        && !root.trim().is_empty()
+    {
+        dirs.push(std::path::PathBuf::from(root).join("bin"));
+    }
+    let homes = [
+        std::env::var("USERPROFILE").ok(),
+        std::env::var("HOME").ok(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(std::path::PathBuf::from)
+    .collect::<Vec<_>>();
+    for home in &homes {
+        let versions_root = home.join("fvm").join("versions");
+        if let Ok(entries) = std::fs::read_dir(&versions_root) {
+            let names = entries
+                .flatten()
+                .filter_map(|entry| {
+                    entry
+                        .file_name()
+                        .into_string()
+                        .ok()
+                        .filter(|_name| entry.path().is_dir())
+                })
+                .collect::<Vec<_>>();
+            for name in newest_first(names) {
+                dirs.push(versions_root.join(name).join("bin"));
+            }
+        }
+        dirs.push(home.join("flutter").join("bin"));
+        dirs.push(home.join("development").join("flutter").join("bin"));
+        dirs.push(
+            home.join("scoop")
+                .join("apps")
+                .join("flutter")
+                .join("current")
+                .join("bin"),
+        );
+    }
+    dirs.push(std::path::PathBuf::from(r"C:\src\flutter\bin"));
+    dirs.push(std::path::PathBuf::from(r"C:\flutter\bin"));
+    dirs.push(std::path::PathBuf::from(r"C:\tools\flutter\bin"));
+    dirs.push(std::path::PathBuf::from(r"D:\flutter\bin"));
+    dirs.push(std::path::PathBuf::from(r"D:\src\flutter\bin"));
+    dirs
+}
+
+fn common_bin_dirs(tool: ToolId) -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    let homes = [
+        std::env::var("USERPROFILE").ok(),
+        std::env::var("HOME").ok(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(std::path::PathBuf::from)
+    .collect::<Vec<_>>();
+    for home in &homes {
+        for relative in [
+            ".local/bin",
+            ".cargo/bin",
+            ".bun/bin",
+            ".config/herd/bin",
+            "go/bin",
+            ".laravel/bin",
+        ] {
+            dirs.push(home.join(relative));
+        }
+        let bin = tool.as_str();
+        let scoop_apps = if bin == "node" {
+            vec!["nodejs".to_string(), bin.to_string()]
+        } else {
+            vec![bin.to_string()]
+        };
+        for app in scoop_apps {
+            dirs.push(
+                home.join("scoop")
+                    .join("apps")
+                    .join(app)
+                    .join("current")
+                    .join("bin"),
+            );
+        }
+    }
+    dirs.push(std::path::PathBuf::from(r"C:\Program Files\Git\bin"));
+    dirs.push(std::path::PathBuf::from(r"C:\ProgramData\chocolatey\bin"));
+    dirs
+}
+
+fn known_location(tool: ToolId) -> Option<std::path::PathBuf> {
+    let bin = tool.as_str();
+    let dirs = if tool == ToolId::Flutter {
+        flutter_bin_dirs()
+    } else {
+        common_bin_dirs(tool)
+    };
+    for dir in dirs {
+        for name in [
+            format!("{bin}.bat"),
+            format!("{bin}.exe"),
+            format!("{bin}.cmd"),
+            bin.to_string(),
+        ] {
+            let candidate = dir.join(&name);
+            if find_executable(&candidate.to_string_lossy()).is_some() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
 fn version_command(spec: &ToolSpec, path: &Path) -> CommandSpec {
     #[cfg(windows)]
     {
@@ -135,7 +273,7 @@ fn version_command(spec: &ToolSpec, path: &Path) -> CommandSpec {
             let mut command = CommandSpec::new("cmd.exe")
                 .arg("/C")
                 .arg(path.display().to_string())
-                .timeout(20);
+                .timeout(if spec.id == ToolId::Flutter { 120 } else { 20 });
             for argument in spec.version_args {
                 command = command.arg(*argument);
             }
@@ -143,7 +281,8 @@ fn version_command(spec: &ToolSpec, path: &Path) -> CommandSpec {
         }
     }
 
-    let mut command = CommandSpec::new(path.to_string_lossy().to_string()).timeout(20);
+    let mut command = CommandSpec::new(path.to_string_lossy().to_string())
+        .timeout(if spec.id == ToolId::Flutter { 120 } else { 20 });
     for argument in spec.version_args {
         command = command.arg(*argument);
     }
@@ -242,6 +381,28 @@ mod tests {
             status_for(rust, &Version::parse("1.99.0").expect("version")),
             "installed"
         );
+    }
+
+    #[test]
+    fn override_path_wins_over_path_lookup() {
+        let php = spec(ToolId::Php);
+        let current = std::env::current_exe().expect("current exe");
+        let resolved = resolve_path(php, Some(&current.to_string_lossy()));
+        assert_eq!(resolved, Some(current));
+        assert!(
+            resolve_path(php, Some("/definitely/not/here/tool-xyz")).is_none()
+                || resolve_path(php, None).is_some()
+        );
+    }
+
+    #[test]
+    fn fvm_versions_sort_numerically_descending() {
+        let sorted = newest_first(vec![
+            "3.9.0".to_string(),
+            "3.35.1".to_string(),
+            "3.24.0".to_string(),
+        ]);
+        assert_eq!(sorted, vec!["3.35.1", "3.24.0", "3.9.0"]);
     }
 
     #[test]

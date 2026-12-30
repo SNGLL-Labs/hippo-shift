@@ -1,6 +1,8 @@
 pub mod ai;
 pub mod chat;
+pub mod database_migration;
 pub mod databases;
+pub mod endpoints;
 pub mod git;
 pub mod git_ai;
 pub mod github;

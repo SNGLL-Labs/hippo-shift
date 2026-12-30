@@ -1,5 +1,62 @@
 # Changelog
 
+## v0.3.0 - Database portability, API explorer and security hardening - 2026-12-30
+
+### Added
+
+- MySQL 8.0/8.4 to PostgreSQL 18/19 portability workspace with live catalog inspection,
+  DDL generation, schema/data verification, chunked streaming copy, manual reviewed SQL for
+  views/triggers/routines/events, cutover runbook and rollback.
+- API Explorer: scans Laravel routes into the local SQLite catalog with rescan (tree-hash
+  aware), persists endpoints, and tests them in place with FormRequest-derived body
+  examples, keyring auth profiles, GET batch smoke and OpenAPI export.
+- Studio Local role listing and grant/revoke editing for PostgreSQL, MySQL and MariaDB.
+- Requirements: detection outside PATH (known install locations and FVM), per-tool custom
+  executable paths, update/install actions and batch updates.
+- Signed release automation (`release.yml`) producing updater artifacts (`latest.json` +
+  signatures) for Windows, macOS and Linux; the updater signing key was rotated, so
+  `0.2.0` installs should update manually from the release page once.
+
+### Changed
+
+- Dependencies refreshed across Rust and npm (Tauri 2.13, Vite 8, Vitest 5, ESLint 10);
+  `laravel-rust` target profiles now cover 0.4.0 through 0.7.0 with 0.7.0 as default.
+
+### Security
+
+- OS-keyring-only secrets with legacy plaintext import, bounded/redacted process output,
+  streaming data-plane commands, validated external URLs, and a DOMPurify override for the
+  patched release.
+
+## Unreleased - Database portability foundation
+
+### Added
+
+- MySQL 8.0/8.4 to PostgreSQL 18/19 portability analysis with a dedicated `/database` workspace.
+- Source and target endpoint storage with OS-keyring credentials and read-only connection probes.
+- Live MySQL 8.0/8.4 catalog inspection: server settings, tables, columns, generated columns, auto-increment, primary keys, secondary indexes and foreign keys.
+- Static migration/raw-SQL findings, required extension/package review and a 1:1 migration plan with a blocker gate.
+- PostgreSQL DDL including primary keys, secondary indexes, foreign keys and `CHECK` constraints for unsigned columns.
+- Target PostgreSQL preflight for version, available extensions and database CREATE privilege.
+- PostgreSQL catalog diff against expected tables, columns, type parameters, nullability, primary keys, indexes and foreign keys, including unexpected objects.
+- Approval-gated schema apply to an isolated PostgreSQL target and a Git worktree for the PostgreSQL artifacts.
+- Approval-gated table copy from MySQL into the isolated target using one consistent-snapshot session, a base64/hex-safe streaming transport, per-table transaction, row-count validation and identity-sequence synchronization.
+- Canonical streaming JSON hash comparison between MySQL and PostgreSQL without materializing whole tables in memory.
+- Approval-gated `php artisan test` execution against the PostgreSQL target.
+- HTTP replay between the MySQL-backed and PostgreSQL-backed app instances, with the same scenario/normalization contract as the conversion replay.
+- Cutover readiness runbook based on the latest validation per table/kind, unchanged source fingerprint and no unresolved blockers, with a documented rollback.
+- Security hardening: OS-keyring-only secrets with one-time legacy import, safe generated filenames, bounded/redacted persisted output, validated external URLs, unique PostgreSQL index names and a DOMPurify override for the patched release.
+- PostgreSQL 18 stable and PostgreSQL 19 preview profiles; the Studio Local PostgreSQL default is now 18.
+
+### Known limitations
+
+- Views, triggers, routines and events are inventoried as blockers; a manual object workflow can save, approve and apply reviewed PostgreSQL SQL, which marks the blocker fixed. Users/grants still need the next catalog slice.
+- Generated columns, collations/`citext`, full-text and spatial indexes still require reviewed mappings; the tool does not invent semantics for them.
+- Automatic raw-SQL rewriting and chunked resumable data copy remain roadmap work.
+- Raw SQL and query-builder findings are proposed, not automatically rewritten in application code.
+- The PostgreSQL 19 integration matrix remains roadmap work; 19 stays preview.
+- The cutover runbook keeps the environment switch as an explicit human-approved step; it does not rewrite production secrets.
+
 ## v0.2.0 - AI routing and provider resilience - 2026-12-10
 
 ### Added

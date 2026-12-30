@@ -1,0 +1,9 @@
+version = "18"
+server_version_num_min = 180000
+server_version_num_max = 180999
+verified = true
+synthetic = false
+preview = false
+extensions = ["citext", "pgcrypto", "pg_trgm", "postgis", "unaccent", "btree_gin", "btree_gist", "hstore", "vector"]
+features = ["identity", "generated_columns", "jsonb", "gin", "brin", "include_indexes", "partitions"]
+notes = ["Default PostgreSQL target. Only verified capabilities may be used."]

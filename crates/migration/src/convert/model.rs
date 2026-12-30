@@ -84,7 +84,7 @@ pub fn convert(
     for relation in &model.relations {
         if relation.kind != "belongsTo" {
             reasons.push(format!(
-                "relation `{}` of kind `{}` has no deterministic mapping in the 0.2.0 profile",
+                "relation `{}` of kind `{}` has no deterministic mapping in the active profile",
                 relation.method, relation.kind
             ));
             continue;

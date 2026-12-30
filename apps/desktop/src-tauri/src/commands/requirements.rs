@@ -1,7 +1,7 @@
 use forge_platform::run;
 use forge_storage::models::RequirementRow;
 use forge_toolchain::{
-    InstallPlan, ToolReport, ToolSpec, detect, detect_all, install_plan, registry,
+    InstallPlan, ToolReport, ToolSpec, detect_with_override, install_plan, registry,
 };
 use serde_json::json;
 use tauri::State;
@@ -41,25 +41,83 @@ pub async fn requirements_list(state: State<'_, AppState>) -> Result<Vec<Require
     state.db.requirement_list().await.map_err(fail)
 }
 
+async fn persist_report(state: &AppState, report: &ToolReport) -> Result<(), String> {
+    state
+        .db
+        .requirement_upsert(
+            &report.tool,
+            report.required_version.as_deref(),
+            report.installed_version.as_deref(),
+            &report.status,
+            &report.platform,
+            report.install_method.as_deref(),
+            report.error.as_deref(),
+        )
+        .await
+        .map_err(fail)
+}
+
+async fn tool_override(state: &AppState, tool: &str) -> Option<String> {
+    state
+        .db
+        .setting_get(&format!("tool.path.{tool}"))
+        .await
+        .ok()
+        .flatten()
+        .filter(|value| !value.trim().is_empty())
+}
+
 #[tauri::command]
 pub async fn requirements_check(state: State<'_, AppState>) -> Result<Vec<ToolReport>, String> {
-    let reports = detect_all().await;
-    for report in &reports {
+    let mut reports = Vec::new();
+    for spec in registry() {
+        let existing_override = tool_override(&state, spec.id.as_str()).await;
+        let report = detect_with_override(spec, existing_override.as_deref()).await;
+        persist_report(&state, &report).await?;
+        // Remember found executables (e.g. Flutter under C:\src\flutter\bin
+        // that is not on PATH) so later checks resolve them from the stored
+        // path first, without needing the system PATH to change.
+        if existing_override.is_none()
+            && let Some(executable) = report.executable.as_deref()
+            && !executable.trim().is_empty()
+        {
+            let _ = state
+                .db
+                .setting_set(&format!("tool.path.{}", spec.id.as_str()), executable)
+                .await;
+        }
+        reports.push(report);
+    }
+    Ok(reports)
+}
+
+#[tauri::command]
+pub async fn requirements_set_tool_path(
+    state: State<'_, AppState>,
+    tool: String,
+    path: String,
+) -> Result<ToolReport, String> {
+    let spec = spec_for(&tool)?;
+    let key = format!("tool.path.{}", spec.id.as_str());
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        state.db.setting_set(&key, "").await.map_err(fail)?;
+    } else {
+        let canonical = std::fs::canonicalize(trimmed)
+            .map_err(|error| format!("cannot open {trimmed}: {error}"))?;
+        if !canonical.is_file() {
+            return Err(format!("{trimmed} is not a file"));
+        }
         state
             .db
-            .requirement_upsert(
-                &report.tool,
-                report.required_version.as_deref(),
-                report.installed_version.as_deref(),
-                &report.status,
-                &report.platform,
-                report.install_method.as_deref(),
-                report.error.as_deref(),
-            )
+            .setting_set(&key, &canonical.to_string_lossy())
             .await
             .map_err(fail)?;
     }
-    Ok(reports)
+    let override_path = tool_override(&state, spec.id.as_str()).await;
+    let report = detect_with_override(spec, override_path.as_deref()).await;
+    persist_report(&state, &report).await?;
+    Ok(report)
 }
 
 #[tauri::command]
@@ -109,20 +167,9 @@ pub async fn requirements_install(
         .await
         .map_err(fail)?;
 
-    let report = detect(spec).await;
-    state
-        .db
-        .requirement_upsert(
-            &report.tool,
-            report.required_version.as_deref(),
-            report.installed_version.as_deref(),
-            &report.status,
-            &report.platform,
-            report.install_method.as_deref(),
-            report.error.as_deref(),
-        )
-        .await
-        .map_err(fail)?;
+    let override_path = tool_override(&state, spec.id.as_str()).await;
+    let report = detect_with_override(spec, override_path.as_deref()).await;
+    persist_report(&state, &report).await?;
 
     Ok(output.combined())
 }

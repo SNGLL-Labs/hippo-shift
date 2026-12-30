@@ -1,5 +1,7 @@
 packages:
   - "apps/*"
+overrides:
+  dompurify: "^3.5.0"
 minimumReleaseAgeExclude:
   - "@rolldown/pluginutils"
   - electron-to-chromium

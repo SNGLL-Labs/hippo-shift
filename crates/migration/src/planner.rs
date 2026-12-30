@@ -91,7 +91,7 @@ pub fn build_plan(analysis: &ProjectAnalysis) -> PlanDraft {
         weight: PHASE_NAMES[0].1,
         tasks: vec![PlanTask::new(
             "scaffold",
-            "Create the Laravel for Rust 0.2.0 project skeleton".to_string(),
+            "Create the Laravel for Rust project skeleton".to_string(),
             None,
             vec!["Cargo.toml".into(), "src/app.rs".into()],
             vec![],

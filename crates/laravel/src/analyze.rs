@@ -116,7 +116,7 @@ const PACKAGE_RISKS: &[(&str, &str, &str)] = &[
     (
         "filament/filament",
         "high",
-        "Filament admin panels have no known equivalent in laravel-rust 0.2.0",
+        "Filament admin panels have no known equivalent in laravel-rust",
     ),
     (
         "laravel/nova",
@@ -126,7 +126,7 @@ const PACKAGE_RISKS: &[(&str, &str, &str)] = &[
     (
         "livewire/livewire",
         "high",
-        "Livewire components have no known equivalent in laravel-rust 0.2.0",
+        "Livewire components have no known equivalent in laravel-rust",
     ),
     (
         "laravel/horizon",

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openSafeUrl } from "../lib/url";
 import {
   ArrowDownToLine,
   Copy,
@@ -30,7 +30,7 @@ import {
   Td,
 } from "../components/ui";
 import { formatDate } from "../lib/format";
-import { api, type DatabaseInstance, type LocalServiceView, type LocalUpdateCheck } from "../lib/ipc";
+import { api, approveScope, type DatabaseInstance, type LocalServiceView, type LocalUpdateCheck } from "../lib/ipc";
 
 function stateTone(state: string) {
   if (state === "running") return "ok" as const;
@@ -363,7 +363,7 @@ export default function StudioLocalServices() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => void openUrl(`http://127.0.0.1:${selected.service.port}`)}
+                    onClick={() => void openSafeUrl(`http://127.0.0.1:${selected.service.port}`)}
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                   </Button>
@@ -550,7 +550,28 @@ function DatabasesSection() {
       void queryClient.invalidateQueries({ queryKey: ["database-users", usersRow?.id] });
     },
     onError: (error: Error) => toast.error(error.message),
-  });  const [schemaRow, setSchemaRow] = useState<DatabaseInstance | null>(null);
+  });
+  const [roleName, setRoleName] = useState("");
+  const [grantUser, setGrantUser] = useState("");
+  const rolesSupported = ["postgres", "mysql", "mariadb"].includes(usersRow?.engine ?? "");
+  const roles = useQuery({
+    queryKey: ["database-roles", usersRow?.id],
+    queryFn: () => api.databaseRoles(usersRow!.id),
+    enabled: Boolean(usersRow) && rolesSupported,
+  });
+  const grantRole = useMutation({
+    mutationFn: async (grant: boolean) => {
+      const scope = await api.databaseRoleGrantScope(usersRow!.id, grantUser, roleName, grant);
+      const approval = await approveScope("database_role_grant", scope);
+      return api.databaseRoleGrant(usersRow!.id, grantUser, roleName, grant, approval.id);
+    },
+    onSuccess: (_data, grant) => {
+      toast.success(grant ? "Role granted" : "Role revoked");
+      void queryClient.invalidateQueries({ queryKey: ["database-roles", usersRow?.id] });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const [schemaRow, setSchemaRow] = useState<DatabaseInstance | null>(null);
   const [schemaName, setSchemaName] = useState("");
   const schemas = useQuery({
     queryKey: ["database-schemas", schemaRow?.id],
@@ -701,6 +722,28 @@ function DatabasesSection() {
             <Button busy={createUser.isPending} disabled={!newUser.trim() || newUserPassword.length < 8} onClick={() => createUser.mutate()}>Create user</Button>
           </div>
           <ErrorBox error={createUser.error} />
+          {rolesSupported ? (
+            <div className="space-y-2 border-t border-[var(--edge)] pt-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">Roles</p>
+              {roles.isLoading ? <Spinner label="Reading roles" /> : null}
+              <ErrorBox error={roles.error} />
+              <ul className="mono max-h-40 space-y-1 overflow-auto text-xs">
+                {(roles.data ?? []).map((name) => <li key={name} className="rounded border border-[var(--edge)] px-2 py-1.5">{name}</li>)}
+              </ul>
+              <Field label="Role name"><Input value={roleName} onChange={(event) => setRoleName(event.target.value)} /></Field>
+              <Field label="Grant to user">
+                <Select value={grantUser} onChange={(event) => setGrantUser(event.target.value)}>
+                  <option value="">Select user…</option>
+                  {(users.data ?? []).map((name) => <option key={name} value={name}>{name}</option>)}
+                </Select>
+              </Field>
+              <div className="flex justify-end gap-2">
+                <Button size="sm" variant="ghost" busy={grantRole.isPending} disabled={!roleName.trim() || !grantUser} onClick={() => grantRole.mutate(false)}>Revoke</Button>
+                <Button size="sm" busy={grantRole.isPending} disabled={!roleName.trim() || !grantUser} onClick={() => grantRole.mutate(true)}>Grant role</Button>
+              </div>
+              <ErrorBox error={grantRole.error} />
+            </div>
+          ) : null}
         </div>
       </Modal>
     </div>

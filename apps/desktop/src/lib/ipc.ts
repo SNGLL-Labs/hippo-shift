@@ -320,6 +320,286 @@ export type PlanView = {
   tasks: PlanTask[];
 };
 
+export type ApiEndpoint = {
+  id: string;
+  project_id: string;
+  scan_id: string | null;
+  method: string;
+  path: string;
+  handler: string | null;
+  middleware_json: string;
+  source: string;
+  line: number;
+  confidence: number;
+  params_json: string;
+  body_schema_json: string | null;
+  fingerprint: string;
+  is_active: number;
+  first_seen_at: string;
+  last_seen_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type EndpointScanView = {
+  scan: {
+    id: string;
+    project_id: string;
+    tree_hash: string;
+    route_count: number;
+    status: string;
+    created_at: string;
+  };
+  endpoints: ApiEndpoint[];
+  unchanged: boolean;
+};
+
+export type EndpointTestRun = {
+  id: string;
+  endpoint_id: string;
+  base_url: string;
+  request_json: string;
+  response_status: number | null;
+  duration_ms: number | null;
+  response_excerpt: string | null;
+  error: string | null;
+  created_at: string;
+};
+
+export type ApiAuthProfile = {
+  id: string;
+  project_id: string;
+  name: string;
+  credential_ref: string;
+  header_name: string;
+  scheme: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type EndpointBatchResult = {
+  endpoint_id: string;
+  path: string;
+  status: number | null;
+  duration_ms: number;
+  error: string | null;
+};
+
+export type EndpointTestResult = {
+  run: EndpointTestRun;
+  status: number | null;
+  duration_ms: number;
+  body_excerpt: string;
+  truncated: boolean;
+};
+
+export type DatabaseEndpoint = {
+  id: string;
+  project_id: string;
+  role: "source" | "target";
+  engine: "mysql" | "postgres";
+  host: string;
+  port: number;
+  database_name: string;
+  username: string;
+  ssl_mode: string;
+  credential_ref: string | null;
+  last_test_state: string | null;
+  last_test_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DatabaseColumn = {
+  name: string;
+  source_type: string;
+  target_type: string;
+  nullable: boolean;
+  default: string | null;
+  notes: string[];
+};
+
+export type DatabaseObject = {
+  id: string;
+  object_type: string;
+  name: string;
+  target_name: string;
+  source_file: string | null;
+  line: number | null;
+  status: string;
+  risk: string;
+  columns: DatabaseColumn[];
+  notes: string[];
+};
+
+export type DatabaseFinding = {
+  id: string;
+  finding_id: string;
+  run_id?: string;
+  object_name: string | null;
+  rule_id: string;
+  severity: string;
+  title: string;
+  detail: string;
+  file: string | null;
+  line: number | null;
+  proposed_fix: string | null;
+  decision: string;
+  decision_note: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type DatabaseAnalysis = {
+  generated_at: string;
+  project_name: string;
+  source_version: string;
+  target_version: string;
+  source_fingerprint: string;
+  target_profile: string;
+  objects: DatabaseObject[];
+  findings: DatabaseFinding[];
+  required_extensions: string[];
+  required_packages: {
+    package: string;
+    current: string | null;
+    proposed: string | null;
+    reason: string;
+    severity: string;
+  }[];
+  summary: {
+    tables: number;
+    columns: number;
+    blockers: number;
+    high: number;
+    medium: number;
+    low: number;
+    ready_objects: number;
+    review_objects: number;
+    blocked_objects: number;
+  };
+};
+
+export type DatabaseAnalysisView = {
+  run: Run;
+  analysis: DatabaseAnalysis;
+};
+
+export type DatabaseMigration = {
+  id: string;
+  run_id: string;
+  project_id: string;
+  source_endpoint_id: string | null;
+  target_endpoint_id: string | null;
+  source_version: string;
+  target_version: string;
+  source_fingerprint: string;
+  target_fingerprint: string | null;
+  options_json: string;
+  state: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DatabasePlanView = {
+  run: Run;
+  version: PlanVersion;
+  phases: Phase[];
+  tasks: PlanTask[];
+  migration: DatabaseMigration | null;
+  blockers: number;
+};
+
+export type DatabaseConnectionTest = {
+  state: string;
+  version: string | null;
+  target_profile: string | null;
+  extensions: string[];
+  can_create: boolean;
+  detail: string;
+};
+
+export type DatabaseProfile = {
+  version: string;
+  server_version_num_min: number;
+  server_version_num_max: number;
+  verified: boolean;
+  synthetic: boolean;
+  preview: boolean;
+  extensions: string[];
+  features: string[];
+  notes: string[];
+};
+
+export type DatabaseArtifacts = {
+  run_id: string;
+  migration_id: string | null;
+  schema_sql: string;
+  baseline_migration: string;
+  report_markdown: string;
+  files: string[];
+  code_changes: number;
+  blockers: number;
+};
+
+export type DatabaseValidation = {
+  id: string;
+  migration_id: string;
+  object_name: string | null;
+  level: number;
+  kind: string;
+  state: string;
+  expected: string | null;
+  actual: string | null;
+  detail: string | null;
+  created_at: string;
+};
+
+export type DatabaseWorktree = {
+  worktree: string;
+  branch: string;
+  files: string[];
+};
+
+export type DatabaseDataCopyReport = {
+  tables: number;
+  rows: number;
+  state: string;
+  detail: string;
+};
+
+export type DatabaseDataHashReport = {
+  tables: number;
+  state: string;
+  detail: string;
+};
+
+export type DatabaseManualObject = {
+  id: string;
+  migration_id: string;
+  object_type: string;
+  object_name: string;
+  target_sql: string;
+  state: string;
+  validation: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DatabaseSchemaReport = {
+  tables: number;
+  columns: number;
+  passed: boolean;
+  detail: string;
+};
+
+export type DatabaseCutover = {
+  state: string;
+  checks: string[];
+  runbook: string;
+  file: string;
+};
+
 export type UpgradeChange = { package: string; from: string | null; to: string };
 export type UpgradeStep = {
   from: string;
@@ -1186,6 +1466,16 @@ export const api = {
   databaseUsers: (id: string) => call<string[]>("database_users", { id }),
   databaseUserCreate: (id: string, username: string, password: string) =>
     call<void>("database_user_create", { id, username, password }),
+  databaseRoles: (id: string) => call<string[]>("database_roles", { id }),
+  databaseRoleGrantScope: (id: string, username: string, role: string, grant: boolean) =>
+    call<string>("database_role_grant_scope", { id, username, role, grant }),
+  databaseRoleGrant: (
+    id: string,
+    username: string,
+    role: string,
+    grant: boolean,
+    approvalId: string,
+  ) => call<void>("database_role_grant", { id, username, role, grant, approvalId }),
   databaseRestore: (id: string, path: string, recreate: boolean) =>
     call<string>("database_restore", { id, path, recreate }),
   databaseBackup: (id: string) =>
@@ -1269,6 +1559,8 @@ export const api = {
   installScope: (tool: string) => call<string>("requirements_install_scope", { tool }),
   install: (tool: string, approvalId: string) =>
     call<string>("requirements_install", { tool, approvalId }),
+  requirementsSetToolPath: (tool: string, path: string) =>
+    call<ToolReport>("requirements_set_tool_path", { tool, path }),
 
   providers: () => call<Provider[]>("providers_list"),
   providerAdd: (kind: string, label: string, baseUrl?: string, apiKey?: string) =>
@@ -1348,6 +1640,222 @@ export const api = {
       strategy: strategy ?? null,
     }),
   planApprove: (versionId: string) => call<void>("plan_approve", { versionId }),
+
+  databaseSecretStoreStatus: () =>
+    call<boolean>("database_secret_store_status"),
+  endpointsScan: (projectId: string, force?: boolean) =>
+    call<EndpointScanView>("endpoints_scan", {
+      projectId,
+      force: force ?? null,
+    }),
+  endpointsList: (projectId: string, activeOnly?: boolean) =>
+    call<ApiEndpoint[]>("endpoints_list", {
+      projectId,
+      activeOnly: activeOnly ?? null,
+    }),
+  endpointTestRuns: (endpointId: string) =>
+    call<EndpointTestRun[]>("endpoint_test_runs_list", { endpointId }),
+  endpointTestRun: (input: {
+    endpointId: string;
+    baseUrl: string;
+    pathParamsJson?: string;
+    queryJson?: string;
+    bodyJson?: string;
+    credentialRef?: string;
+    extraHeadersJson?: string;
+    authProfileId?: string;
+  }) =>
+    call<EndpointTestResult>("endpoint_test_run", {
+      endpointId: input.endpointId,
+      baseUrl: input.baseUrl,
+      pathParamsJson: input.pathParamsJson ?? null,
+      queryJson: input.queryJson ?? null,
+      bodyJson: input.bodyJson ?? null,
+      credentialRef: input.credentialRef ?? null,
+      extraHeadersJson: input.extraHeadersJson ?? null,
+      authProfileId: input.authProfileId ?? null,
+    }),
+  endpointBatchSmoke: (
+    projectId: string,
+    baseUrl: string,
+    authProfileId?: string,
+  ) =>
+    call<EndpointBatchResult[]>("endpoint_batch_smoke", {
+      projectId,
+      baseUrl,
+      authProfileId: authProfileId ?? null,
+    }),
+  endpointsExportOpenApi: (projectId: string) =>
+    call<string>("endpoints_export_openapi", { projectId }),
+  endpointAuthProfiles: (projectId: string) =>
+    call<ApiAuthProfile[]>("endpoint_auth_profiles_list", { projectId }),
+  endpointAuthProfileSave: (input: {
+    projectId: string;
+    name: string;
+    secret: string;
+    headerName?: string;
+    scheme?: string;
+  }) =>
+    call<ApiAuthProfile>("endpoint_auth_profile_save", {
+      projectId: input.projectId,
+      name: input.name,
+      secret: input.secret,
+      headerName: input.headerName ?? null,
+      scheme: input.scheme ?? null,
+    }),
+  endpointAuthProfileDelete: (id: string) =>
+    call<void>("endpoint_auth_profile_delete", { id }),
+  databaseProfiles: () => call<DatabaseProfile[]>("database_profiles"),
+  databaseEndpoints: (projectId: string) =>
+    call<DatabaseEndpoint[]>("database_endpoint_list", { projectId }),
+  databaseEndpointCreate: (input: {
+    projectId: string;
+    role: "source" | "target";
+    engine: "mysql" | "postgres";
+    host: string;
+    port: number;
+    databaseName: string;
+    username: string;
+    sslMode?: string;
+    password?: string;
+  }) =>
+    call<DatabaseEndpoint>("database_endpoint_create", {
+      projectId: input.projectId,
+      role: input.role,
+      engine: input.engine,
+      host: input.host,
+      port: input.port,
+      databaseName: input.databaseName,
+      username: input.username,
+      sslMode: input.sslMode ?? null,
+      password: input.password ?? null,
+    }),
+  databaseEndpointDelete: (id: string) =>
+    call<void>("database_endpoint_delete", { id }),
+  databaseEndpointTest: (projectId: string, endpointId: string) =>
+    call<DatabaseConnectionTest>("database_endpoint_test", { projectId, endpointId }),
+  databaseAnalysisRun: (
+    projectId: string,
+    sourceEndpointId: string,
+    targetVersion: string,
+  ) =>
+    call<DatabaseAnalysisView>("database_analysis_run", {
+      projectId,
+      sourceEndpointId,
+      targetVersion,
+    }),
+  databaseAnalysisLatest: (projectId: string) =>
+    call<DatabaseAnalysisView | null>("database_analysis_latest", { projectId }),
+  databaseFindings: (runId: string) =>
+    call<DatabaseFinding[]>("database_findings_list", { runId }),
+  databaseFindingDecide: (
+    findingId: string,
+    decision: "accepted" | "rejected" | "fixed" | "deviation",
+    note?: string,
+  ) =>
+    call<void>("database_finding_decide", {
+      findingId,
+      decision,
+      note: note ?? null,
+    }),
+  databasePlanGenerate: (
+    projectId: string,
+    sourceEndpointId: string,
+    targetEndpointId: string | null,
+    targetVersion: string,
+  ) =>
+    call<DatabasePlanView>("database_plan_generate", {
+      projectId,
+      sourceEndpointId,
+      targetEndpointId,
+      targetVersion,
+    }),
+  databasePlanGet: (projectId: string) =>
+    call<DatabasePlanView | null>("database_plan_get", { projectId }),
+  databasePlanApprove: (versionId: string) =>
+    call<void>("database_plan_approve", { versionId }),
+  databaseArtifacts: (runId: string) =>
+    call<DatabaseArtifacts>("database_artifacts_generate", { runId }),
+  databaseSchemaScope: (runId: string) =>
+    call<string>("database_schema_scope", { runId }),
+  databaseSchemaApply: (runId: string, approvalId: string) =>
+    call<DatabaseValidation>("database_schema_apply", { runId, approvalId }),
+  databaseWorktreeScope: (runId: string) =>
+    call<string>("database_worktree_scope", { runId }),
+  databaseWorktreePrepare: (runId: string, approvalId: string) =>
+    call<DatabaseWorktree>("database_worktree_prepare", { runId, approvalId }),
+  databaseDataScope: (runId: string) =>
+    call<string>("database_data_scope", { runId }),
+  databaseDataCopy: (runId: string, approvalId: string) =>
+    call<DatabaseDataCopyReport>("database_data_copy", { runId, approvalId }),
+  databaseSchemaVerify: (runId: string) =>
+    call<DatabaseSchemaReport>("database_schema_verify", { runId }),
+  databaseManualObjects: (runId: string) =>
+    call<DatabaseManualObject[]>("database_manual_objects_list", { runId }),
+  databaseManualObjectSave: (
+    runId: string,
+    objectType: string,
+    objectName: string,
+    targetSql: string,
+  ) =>
+    call<DatabaseManualObject>("database_manual_object_save", {
+      runId,
+      objectType,
+      objectName,
+      targetSql,
+    }),
+  databaseManualObjectScope: (runId: string, objectId: string) =>
+    call<string>("database_manual_object_scope", { runId, objectId }),
+  databaseManualObjectApply: (runId: string, objectId: string, approvalId: string) =>
+    call<DatabaseManualObject>("database_manual_object_apply", {
+      runId,
+      objectId,
+      approvalId,
+    }),
+  databaseHashScope: (runId: string) =>
+    call<string>("database_hash_scope", { runId }),
+  databaseVerifyData: (runId: string, approvalId: string) =>
+    call<DatabaseDataHashReport>("database_verify_data", { runId, approvalId }),
+  databaseAppTestScope: (runId: string) =>
+    call<string>("database_app_test_scope", { runId }),
+  databaseAppTests: (runId: string, approvalId: string) =>
+    call<DatabaseValidation>("database_app_tests", { runId, approvalId }),
+  databaseReplayScope: (
+    runId: string,
+    mysqlBase: string,
+    postgresBase: string,
+    scenariosJson: string,
+  ) =>
+    call<string>("database_replay_scope", {
+      runId,
+      mysqlBase,
+      postgresBase,
+      scenariosJson,
+    }),
+  databaseReplayRun: (
+    runId: string,
+    mysqlBase: string,
+    postgresBase: string,
+    scenariosJson: string,
+    approvalId: string,
+  ) =>
+    call<{
+      passed: boolean;
+      total: number;
+      passed_cases: number;
+      summary: string;
+      cases: unknown[];
+    }>("database_replay_run", {
+      runId,
+      mysqlBase,
+      postgresBase,
+      scenariosJson,
+      approvalId,
+    }),
+  databaseCutoverPrepare: (runId: string) =>
+    call<DatabaseCutover>("database_cutover_prepare", { runId }),
+  databaseCutoverRollback: (runId: string) =>
+    call<DatabaseCutover>("database_cutover_rollback", { runId }),
 
   upgradePlan: (projectId: string) => call<UpgradeView>("upgrade_plan", { projectId }),
   upgradeStepScope: (projectId: string, stepIndex: number) =>

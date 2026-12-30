@@ -118,6 +118,48 @@ impl Git {
         Ok(())
     }
 
+    pub async fn create_worktree_or_resume(
+        &self,
+        repo: &Path,
+        target: &Path,
+        branch: &str,
+    ) -> Result<()> {
+        if target.exists() {
+            return Ok(());
+        }
+        match self.create_worktree(repo, target, branch).await {
+            Ok(()) => Ok(()),
+            Err(first) => {
+                let branch_ref = format!("refs/heads/{branch}");
+                let branch_exists = self
+                    .exec(
+                        repo,
+                        vec!["rev-parse".into(), "--verify".into(), branch_ref],
+                    )
+                    .await
+                    .map(|output| output.success)
+                    .unwrap_or(false);
+                if !branch_exists {
+                    return Err(first);
+                }
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                self.exec_checked(
+                    repo,
+                    vec![
+                        "worktree".into(),
+                        "add".into(),
+                        target.to_string_lossy().to_string(),
+                        branch.to_string(),
+                    ],
+                )
+                .await?;
+                Ok(())
+            }
+        }
+    }
+
     pub async fn add_all(&self, dir: &Path) -> Result<()> {
         self.exec_checked(dir, vec!["add".into(), "-A".into()])
             .await?;

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, DownloadCloud, RefreshCw } from "lucide-react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { CheckCircle2, DownloadCloud, FolderSearch, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -38,6 +39,25 @@ export default function Requirements() {
     onError: (error: Error) => toast.error(error.message),
   });
 
+  const locate = useMutation({
+    mutationFn: async (tool: string) => {
+      const picked = await open({
+        multiple: false,
+        filters: [{ name: "Executable", extensions: ["exe", "bat", "cmd", "com"] }],
+      });
+      if (!picked || typeof picked !== "string") return null;
+      return api.requirementsSetToolPath(tool, picked);
+    },
+    onSuccess: (report) => {
+      if (!report) return;
+      toast.success(
+        `${titleCase(report.tool)}: ${report.installed_version ?? report.status} (${report.executable ?? "not found"})`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["requirements"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
   const plan = useQuery({
     queryKey: ["install-plan", selected],
     queryFn: () => api.installPlan(selected ?? ""),
@@ -59,7 +79,46 @@ export default function Requirements() {
     onError: (error: Error) => toast.error(error.message),
   });
 
+  const updateAll = useMutation({
+    mutationFn: async () => {
+      const targets = (stored.data ?? []).filter((row) => row.status !== "installed");
+      if (targets.length === 0) {
+        throw new Error("Everything is already up to date");
+      }
+      if (
+        !window.confirm(
+          `Install or update: ${targets.map((row) => row.tool).join(", ")}? Tools without an automated installer will be skipped.`,
+        )
+      ) {
+        throw new Error("cancelled");
+      }
+      let updated = 0;
+      let skipped = 0;
+      for (const row of targets) {
+        try {
+          const scope = await api.installScope(row.tool);
+          const approval = await approveScope("install", scope);
+          await api.install(row.tool, approval.id);
+          updated += 1;
+        } catch {
+          skipped += 1;
+        }
+      }
+      return { updated, skipped };
+    },
+    onSuccess: ({ updated, skipped }) => {
+      toast.success(
+        `Updated ${updated} tool(s)${skipped ? `, ${skipped} manual-only skipped` : ""}; re-checking`,
+      );
+      check.mutate();
+    },
+    onError: (error: Error) => {
+      if (error.message !== "cancelled") toast.error(error.message);
+    },
+  });
+
   const rows = stored.data ?? [];
+  const updateableCount = rows.filter((row) => row.status !== "installed").length;
   const installPlan = plan.data ?? null;
 
   return (
@@ -68,9 +127,19 @@ export default function Requirements() {
         title="Requirements"
         description="Detected per platform, never assumed. Installing anything requires an explicit approval that records the exact argv in the audit log."
         actions={
-          <Button onClick={() => check.mutate()} busy={check.isPending}>
-            <RefreshCw className="h-4 w-4" /> Re-check tools
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="subtle"
+              onClick={() => updateAll.mutate()}
+              busy={updateAll.isPending}
+              disabled={updateableCount === 0}
+            >
+              <DownloadCloud className="h-4 w-4" /> Install/Update ({updateableCount})
+            </Button>
+            <Button onClick={() => check.mutate()} busy={check.isPending}>
+              <RefreshCw className="h-4 w-4" /> Re-check tools
+            </Button>
+          </div>
         }
       />
 
@@ -78,7 +147,7 @@ export default function Requirements() {
 
       <Card
         title="Toolchain"
-        subtitle="Required: PHP, Composer, Rust 1.99+, Cargo, Git, Node, pnpm. Optional: Flutter, PostgreSQL, MySQL."
+        subtitle="Required: PHP, Composer, Rust 1.99+, Cargo, Git, Node, pnpm. Optional: Flutter, PostgreSQL, MySQL. Tools not on PATH are also probed in common install folders; use Locate… to point at an executable manually."
       >
         {stored.isLoading ? (
           <Spinner label="Reading tool status" />
@@ -110,18 +179,33 @@ export default function Requirements() {
                 <Td className="text-[var(--muted)]">{row.platform}</Td>
                 <Td className="text-[var(--muted)]">{formatDate(row.checked_at)}</Td>
                 <Td>
-                  <Button
-                    size="sm"
-                    variant="subtle"
-                    onClick={() => {
-                      setUnderstood(false);
-                      setSelected(row.tool);
-                    }}
-                    disabled={row.status === "installed"}
-                  >
-                    <DownloadCloud className="h-3.5 w-3.5" />
-                    {row.status === "installed" ? "Ready" : "Install"}
-                  </Button>
+                  <div className="flex gap-1">
+                    <Button
+                      size="sm"
+                      variant="subtle"
+                      onClick={() => {
+                        setUnderstood(false);
+                        setSelected(row.tool);
+                      }}
+                      disabled={row.status === "installed"}
+                    >
+                      <DownloadCloud className="h-3.5 w-3.5" />
+                      {row.status === "installed"
+                        ? "Ready"
+                        : row.status === "missing"
+                          ? "Install"
+                          : "Update"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      title="Locate executable on this PC"
+                      onClick={() => locate.mutate(row.tool)}
+                      busy={locate.isPending}
+                    >
+                      <FolderSearch className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </Td>
               </tr>
             ))}
@@ -131,7 +215,9 @@ export default function Requirements() {
 
       <Modal
         open={selected !== null}
-        title={`Install ${selected ? titleCase(selected) : ""}`}
+        title={`${rows.find((row) => row.tool === selected)?.status === "missing" ? "Install" : "Update"} ${
+          selected ? titleCase(selected) : ""
+        }`}
         onClose={() => {
           setSelected(null);
           setUnderstood(false);

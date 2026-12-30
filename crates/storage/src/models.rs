@@ -88,6 +88,170 @@ pub struct RunRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct EndpointScanRow {
+    pub id: String,
+    pub project_id: String,
+    pub tree_hash: String,
+    pub route_count: i64,
+    pub status: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct ApiEndpointRow {
+    pub id: String,
+    pub project_id: String,
+    pub scan_id: Option<String>,
+    pub method: String,
+    pub path: String,
+    pub handler: Option<String>,
+    pub middleware_json: String,
+    pub source: String,
+    pub line: i64,
+    pub confidence: f64,
+    pub params_json: String,
+    pub body_schema_json: Option<String>,
+    pub fingerprint: String,
+    pub is_active: i64,
+    pub first_seen_at: String,
+    pub last_seen_at: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct EndpointTestRunRow {
+    pub id: String,
+    pub endpoint_id: String,
+    pub base_url: String,
+    pub request_json: String,
+    pub response_status: Option<i64>,
+    pub duration_ms: Option<i64>,
+    pub response_excerpt: Option<String>,
+    pub error: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct ApiAuthProfileRow {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub credential_ref: String,
+    pub header_name: String,
+    pub scheme: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct DatabaseEndpointRow {
+    pub id: String,
+    pub project_id: String,
+    pub role: String,
+    pub engine: String,
+    pub host: String,
+    pub port: i64,
+    pub database_name: String,
+    pub username: String,
+    pub ssl_mode: String,
+    pub credential_ref: Option<String>,
+    pub last_test_state: Option<String>,
+    pub last_test_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct DatabaseMigrationRow {
+    pub id: String,
+    pub run_id: String,
+    pub project_id: String,
+    pub source_endpoint_id: Option<String>,
+    pub target_endpoint_id: Option<String>,
+    pub source_version: String,
+    pub target_version: String,
+    pub source_fingerprint: String,
+    pub target_fingerprint: Option<String>,
+    pub options_json: String,
+    pub state: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct DatabaseObjectRow {
+    pub id: String,
+    pub run_id: String,
+    pub object_type: String,
+    pub source_name: String,
+    pub target_name: String,
+    pub status: String,
+    pub risk: String,
+    pub payload: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct DatabaseFindingRow {
+    pub id: String,
+    pub run_id: String,
+    pub finding_id: String,
+    pub object_name: Option<String>,
+    pub rule_id: String,
+    pub severity: String,
+    pub title: String,
+    pub detail: String,
+    pub file: Option<String>,
+    pub line: Option<i64>,
+    pub proposed_fix: Option<String>,
+    pub decision: String,
+    pub decision_note: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct DatabaseManualObjectRow {
+    pub id: String,
+    pub migration_id: String,
+    pub object_type: String,
+    pub object_name: String,
+    pub target_sql: String,
+    pub state: String,
+    pub validation: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct DatabaseCutoverRow {
+    pub id: String,
+    pub migration_id: String,
+    pub state: String,
+    pub freeze_at: Option<String>,
+    pub final_copy_at: Option<String>,
+    pub switch_at: Option<String>,
+    pub rollback_at: Option<String>,
+    pub evidence_json: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct DatabaseValidationRow {
+    pub id: String,
+    pub migration_id: String,
+    pub object_name: Option<String>,
+    pub level: i64,
+    pub kind: String,
+    pub state: String,
+    pub expected: Option<String>,
+    pub actual: Option<String>,
+    pub detail: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct JobRow {
     pub id: String,
     pub run_id: Option<String>,

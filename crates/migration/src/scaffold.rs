@@ -1,9 +1,11 @@
-//! Minimal Laravel for Rust 0.2.0 scaffold. It uses only APIs documented in
-//! the 0.2.0 crate docs and is intentionally small: converters add the rest.
+//! Minimal Laravel for Rust scaffold. It uses only APIs documented in the
+//! pinned target profile and is intentionally small: converters add the rest.
 
 use std::path::{Path, PathBuf};
 
 use forge_core::Result;
+
+use crate::profile::TargetProfile;
 
 const CARGO: &str = r#"[package]
 name = "{name}"
@@ -16,7 +18,7 @@ publish = false
 name = "app"
 
 [dependencies]
-laravel-rust = "=0.2.0"
+laravel-rust = { version = "{laravel_rust_version}", features = ["database", "database-sqlite"] }
 serde_json = "1"
 "#;
 
@@ -26,6 +28,7 @@ pub mod events;
 pub mod http;
 pub mod jobs;
 pub mod listeners;
+pub mod models;
 pub mod notifications;
 pub mod policies;
 pub mod resources;
@@ -161,8 +164,12 @@ pub fn ensure(root: &Path, name: &str) -> Result<Vec<PathBuf>> {
         return Ok(Vec::new());
     }
     let package = package_name(name);
+    let profile = TargetProfile::embedded()?;
+    let cargo_toml = CARGO
+        .replace("{name}", &package)
+        .replace("{laravel_rust_version}", &profile.version_req);
     let files = [
-        ("Cargo.toml", CARGO.replace("{name}", &package)),
+        ("Cargo.toml", cargo_toml),
         ("src/lib.rs", LIB.to_string()),
         ("src/main.rs", MAIN.to_string()),
         ("src/app.rs", APP.to_string()),
@@ -195,6 +202,7 @@ pub fn ensure(root: &Path, name: &str) -> Result<Vec<PathBuf>> {
             "src/resources/generated.rs",
             RESOURCES_GENERATED.to_string(),
         ),
+        ("src/models/mod.rs", String::new()),
         ("src/listeners/mod.rs", LISTENERS_MOD.to_string()),
         (
             "src/listeners/generated.rs",
@@ -229,10 +237,11 @@ mod tests {
     fn writes_the_scaffold_once() {
         let dir = tempfile::tempdir().expect("temp");
         let files = ensure(dir.path(), "Acme Blog").expect("scaffold");
-        assert_eq!(files.len(), 28);
+        assert_eq!(files.len(), 29);
         assert!(dir.path().join("src/app.rs").is_file());
         let cargo = std::fs::read_to_string(dir.path().join("Cargo.toml")).expect("cargo");
         assert!(cargo.contains("name = \"acme-blog\""));
+        assert!(cargo.contains("laravel-rust = { version = \"=0.7.0\", features = [\"database\", \"database-sqlite\"] }"));
         let second = ensure(dir.path(), "Acme Blog").expect("again");
         assert!(second.is_empty());
     }

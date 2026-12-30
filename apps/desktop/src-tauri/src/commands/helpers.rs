@@ -41,6 +41,30 @@ pub fn keyring_entry(provider_id: &str) -> Result<keyring::Entry, String> {
     keyring_entry_for(KEYRING_SERVICE, provider_id)
 }
 
+static SECRET_STORE_AVAILABLE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+pub fn secret_store_available() -> bool {
+    if SECRET_STORE_AVAILABLE.get().is_some() {
+        return true;
+    }
+    let available = match keyring_entry("hippo-secret-probe") {
+        Ok(entry) => matches!(entry.get_password(), Ok(_) | Err(keyring::Error::NoEntry)),
+        Err(_) => false,
+    };
+    if available {
+        let _ = SECRET_STORE_AVAILABLE.set(());
+        true
+    } else {
+        // Do not cache failures: unlocking the keyring later should be seen
+        // without restarting the app. Successful stores also prime the cache.
+        false
+    }
+}
+
+fn mark_secret_store_available() {
+    let _ = SECRET_STORE_AVAILABLE.set(());
+}
+
 pub fn read_secret_for(service: &str, account: &str) -> Option<String> {
     keyring_entry_for(service, account)
         .ok()?
@@ -55,30 +79,40 @@ pub fn delete_secret_for(service: &str, account: &str) {
     }
 }
 
+pub fn valid_secret_account(account: &str) -> bool {
+    !account.is_empty()
+        && account.len() <= 128
+        && account
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+}
+
 fn secret_file(account: &str) -> Option<std::path::PathBuf> {
+    if !valid_secret_account(account) {
+        return None;
+    }
     let paths = forge_platform::AppPaths::resolve().ok()?;
     Some(paths.data_dir.join("secrets").join(account))
 }
 
 pub fn store_secret(account: &str, value: &str) -> Result<(), String> {
-    if let Ok(entry) = keyring_entry(account) {
-        let _ = entry.set_password(value);
+    if !valid_secret_account(account) {
+        return Err("secret account is invalid".to_string());
     }
-    let path =
-        secret_file(account).ok_or_else(|| "cannot resolve the secret folder".to_string())?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(fail)?;
+    let entry = keyring_entry(account)?;
+    entry.set_password(value).map_err(fail)?;
+    let verified = entry.get_password().map_err(fail)?;
+    if verified != value {
+        return Err("secret verification failed".to_string());
     }
-    forge_platform::fsx::atomic_write(&path, value.as_bytes()).map_err(fail)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
+    mark_secret_store_available();
     Ok(())
 }
 
 pub fn read_secret(provider_id: &str) -> Option<String> {
+    if !valid_secret_account(provider_id) {
+        return None;
+    }
     if let Some(value) = keyring_entry(provider_id)
         .ok()
         .and_then(|entry| entry.get_password().ok())
@@ -86,11 +120,17 @@ pub fn read_secret(provider_id: &str) -> Option<String> {
     {
         return Some(value);
     }
+    // One-time migration of the legacy plaintext fallback: import into the
+    // keyring, verify by read-back, and only then remove the file. If the
+    // keyring is unavailable we fail closed instead of returning plaintext.
     let path = secret_file(provider_id)?;
-    std::fs::read_to_string(path)
+    let legacy = std::fs::read_to_string(&path)
         .ok()
         .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+        .filter(|value| !value.is_empty())?;
+    store_secret(provider_id, &legacy).ok()?;
+    let _ = std::fs::remove_file(path);
+    Some(legacy)
 }
 
 pub fn delete_secret(provider_id: &str) {
@@ -115,4 +155,20 @@ pub fn command(
         spec = spec.cwd(directory);
     }
     spec
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_secret_account;
+
+    #[test]
+    fn secret_accounts_reject_path_traversal() {
+        assert!(valid_secret_account("01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+        assert!(valid_secret_account("endpoint-1_test"));
+        assert!(!valid_secret_account(""));
+        assert!(!valid_secret_account("../outside"));
+        assert!(!valid_secret_account("a/b"));
+        assert!(!valid_secret_account("a\\b"));
+        assert!(!valid_secret_account("a b"));
+    }
 }

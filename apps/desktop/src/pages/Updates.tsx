@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openSafeUrl } from "../lib/url";
 import { Download, ExternalLink, RefreshCw, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -197,7 +197,7 @@ export default function UpdatesPage() {
               </Button>
             ) : null}
             {data?.release?.html_url ? (
-              <Button variant="ghost" onClick={() => void openUrl(data.release!.html_url!)}>
+              <Button variant="ghost" onClick={() => void openSafeUrl(data.release!.html_url!)}>
                 <ExternalLink className="h-4 w-4" /> Open on GitHub
               </Button>
             ) : null}
@@ -252,7 +252,7 @@ export default function UpdatesPage() {
               <p className="text-sm text-[var(--muted)]">This release has no notes.</p>
             )}
             {release.html_url ? (
-              <Button variant="ghost" onClick={() => void openUrl(release.html_url!)}>
+              <Button variant="ghost" onClick={() => void openSafeUrl(release.html_url!)}>
                 <ExternalLink className="h-4 w-4" /> Open original
               </Button>
             ) : null}

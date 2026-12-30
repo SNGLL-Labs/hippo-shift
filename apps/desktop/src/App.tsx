@@ -8,6 +8,8 @@ import Analysis from "./pages/Analysis";
 import BranchesPage from "./pages/Branches";
 import Compatibility from "./pages/Compatibility";
 import Dashboard from "./pages/Dashboard";
+import Endpoints from "./pages/Endpoints";
+import DatabasePort from "./pages/DatabasePort";
 import GithubPage from "./pages/Github";
 import HistoryPage from "./pages/History";
 import McpPage from "./pages/Mcp";
@@ -52,8 +54,10 @@ export default function App() {
           <Route path="/skills" element={<Skills />} />
           <Route path="/mcp" element={<McpPage />} />
           <Route path="/analysis" element={<Analysis />} />
+          <Route path="/endpoints" element={<Endpoints />} />
           <Route path="/planner" element={<Planner />} />
           <Route path="/workspace" element={<Workspace />} />
+          <Route path="/database" element={<DatabasePort />} />
           <Route path="/validation" element={<Validation />} />
           <Route path="/compatibility" element={<Compatibility />} />
           <Route path="/history" element={<HistoryPage />} />

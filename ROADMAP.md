@@ -7,7 +7,7 @@ Status legend:
 - **Not started**: no implementation yet.
 - **Not verified**: code exists but the end-to-end result was not proven here.
 
-Last reviewed: 2026-12-09.
+Last reviewed: 2026-12-29.
 
 ## Now — harden what exists
 
@@ -64,19 +64,20 @@ without resetting the module are not complete.
 - Agent chat: OpenCode verified over ACP; Kilo, Claude Code and Codex adapters registered. Session ids persist and resume with fallback. Claude/Codex require their ACP bridges and authentication.
 - Bilingual guides for Skills/MCP and Screenshots; shared UI phrase layer for Spanish navigation, headers, controls and statuses.
 - Eight validation levels with an evidence gate, Flutter/Dart route mapping, conversion revert, native PDF reports and a manifest-only plugin contract.
+- Database portability foundation: MySQL 8.0/8.4 source preflight, PostgreSQL 18 stable and 19 preview profiles, static migration/raw-SQL analysis, 1:1 findings, versioned database plan, DDL/report artifacts, approval gate, schema apply to an isolated target and a safe code worktree.
 
 ## Next
 
-1. Verify Kilo and Claude/Codex ACP sessions with real authenticated CLIs; add custom CLI profiles.
+1. Verify Kilo and Claude/Codex ACP sessions with real authenticated CLIs; add custom CLI profiles. Kilo, Codex and OpenCode CLIs are present on the dev machine (Claude is not); authenticated ACP sessions still need live verification per provider account.
 2. ~~Finish Plan/Orchestrate/Build mode policy with per-mode permissions.~~ Delivered: mode is validated and each command requires its matching mode.
 3. Extend Spanish phrase coverage to remaining long-form prose and run E2E on a real project. The sidebar is now grouped by Analyze, Convert, Git & GitHub, AI and Local with explanations.
 4. Deepen semantic converter bodies/payloads and generated Flutter payload tests.
 5. Verify signed installers in CI; the MCP sidecar is bundled.
-6. Verify Studio Local dump-with-create restore and add role grants editing. Engine/version selection, create, connection URL copy, start/stop, logs, delete-with-volume, database/user creation and listing, SQL backups and restore-into-current-database were delivered; role editing and full recreate verification remain.
+6. Verify Studio Local dump-with-create restore on a second machine. Engine/version selection, create, connection URL copy, start/stop, logs, delete-with-volume, database/user creation and listing, role listing plus grant/revoke editing (PostgreSQL, MySQL, MariaDB), SQL backups and restore-into-current-database were delivered; full recreate verification on a clean machine remains.
+7. Finish database portability: automatic raw-SQL code rewrites, chunked resumable data copy and promoting PostgreSQL 19 from preview. The current foundation performs live catalog inspection (including indexes and foreign keys), manual reviewed SQL for views/triggers/routines/events, plan/approval, artifacts, schema apply/diff, table copy, row counts, canonical hashes, PHPUnit/Pest, HTTP replay, cutover runbook and rollback; `database-portability.yml` adds the MySQL 8.4 × PostgreSQL 18/19 smoke matrix (19 still preview until that matrix runs green in CI).
 
 ## Explicitly out of scope
 
-- Automatic MySQL → PostgreSQL migration.
 - Automatic modification of Flutter applications.
 - Generating code for APIs that the pinned profile does not document.
 - Claiming behaviour equivalence from compilation alone.

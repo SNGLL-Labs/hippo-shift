@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openSafeUrl } from "../lib/url";
 import { GitPullRequest, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -158,7 +158,7 @@ export default function PullRequestsPage() {
                   </Td>
                   <Td>
                     {pull.html_url ? (
-                      <Button size="sm" variant="ghost" onClick={() => void openUrl(pull.html_url!)}>
+                      <Button size="sm" variant="ghost" onClick={() => void openSafeUrl(pull.html_url!)}>
                         <GitPullRequest className="h-3.5 w-3.5" /> Open
                       </Button>
                     ) : null}
@@ -207,7 +207,7 @@ export default function PullRequestsPage() {
                 {selected.user.login} · {selected.head.ref} → {selected.base.ref}
               </span>
               {selected.html_url ? (
-                <Button size="sm" variant="ghost" onClick={() => void openUrl(selected.html_url!)}>
+                <Button size="sm" variant="ghost" onClick={() => void openSafeUrl(selected.html_url!)}>
                   Open on GitHub
                 </Button>
               ) : null}

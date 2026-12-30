@@ -36,8 +36,10 @@ async fn setting(state: &AppState, key: &str, default: &str) -> String {
 }
 
 async fn release_repo(state: &AppState) -> Option<(String, String)> {
-    let owner = setting(state, "github.owner", "").await;
-    let repo = setting(state, "github.repository", "").await;
+    // This app updates from its own repository; fall back to it when the
+    // user has not overridden the GitHub owner/repository in Settings.
+    let owner = setting(state, "github.owner", "SNGLL-Labs").await;
+    let repo = setting(state, "github.repository", "hippo-shift").await;
     (!owner.is_empty() && !repo.is_empty()).then_some((owner, repo))
 }
 

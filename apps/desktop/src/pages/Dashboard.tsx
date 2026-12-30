@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, FolderPlus } from "lucide-react";
+import { ArrowRight, Database, FolderPlus } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { PageHeader } from "../components/layout";
@@ -141,6 +141,30 @@ export default function Dashboard() {
           <p className="mt-3 text-xs text-[var(--muted)]">
             {"The original Laravel project stays read-only. Conversion writes to a separate target, and a task is only complete when the validation evidence says so."}
           </p>
+        </Card>
+      </div>
+
+      <div className="mt-3">
+        <Card
+          title="Database portability"
+          subtitle="Keep Laravel and move its MySQL database to PostgreSQL with evidence at every step."
+          actions={
+            <Link to="/database" className="text-xs text-[var(--accent)] hover:underline">
+              Open <ArrowRight className="inline h-3 w-3" />
+            </Link>
+          }
+        >
+          <div className="flex flex-wrap items-start gap-3">
+            <span className="rounded-lg border border-[var(--edge)] p-2 text-[var(--accent)]">
+              <Database className="h-5 w-5" />
+            </span>
+            <p className="max-w-3xl text-xs leading-relaxed text-[var(--muted)]">
+              Inspect the live MySQL catalog, generate PostgreSQL DDL, copy rows,
+              compare canonical hashes, run PHP tests and HTTP replay, then approve a
+              cutover. Views, triggers, routines and events stay blocked until a
+              reviewed PostgreSQL translation is attached.
+            </p>
+          </div>
         </Card>
       </div>
 

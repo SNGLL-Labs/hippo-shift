@@ -235,23 +235,94 @@ async fn docker_exec(
     env: Option<(&str, String)>,
     args: &[&str],
 ) -> Result<String, String> {
+    docker_exec_stdin(row, env, args, None).await
+}
+
+async fn docker_exec_stdin(
+    row: &DatabaseInstanceRow,
+    env: Option<(&str, String)>,
+    args: &[&str],
+    stdin_data: Option<Vec<u8>>,
+) -> Result<String, String> {
     let mut argv = vec!["exec".to_string()];
     if let Some((key, value)) = env {
         argv.push("-e".into());
         argv.push(format!("{key}={value}"));
     }
+    if stdin_data.is_some() {
+        argv.push("-i".into());
+    }
     argv.push(row.container_name.clone());
     argv.extend(args.iter().map(|value| value.to_string()));
-    let output = process::run(&CommandSpec::new("docker").args(argv).timeout(300))
+    let mut spec = CommandSpec::new("docker").args(argv).timeout(300);
+    if let Some(data) = stdin_data {
+        spec = spec.stdin_bytes(data);
+    }
+    let output = process::run_bounded(&spec, 1024 * 1024)
         .await
         .map_err(fail)?;
     if !output.success {
         return Err(format!(
             "database command failed: {}",
-            output.combined().trim()
+            forge_core::redact::bounded_redacted(output.combined().trim(), 16_384)
         ));
     }
     Ok(output.stdout)
+}
+
+fn mongo_percent_encode(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+async fn mongo_exec(
+    row: &DatabaseInstanceRow,
+    password: &str,
+    script: &str,
+) -> Result<String, String> {
+    let uri = format!(
+        "mongodb://{}:{}@127.0.0.1:27017/admin?authSource=admin",
+        mongo_percent_encode(&row.username),
+        mongo_percent_encode(password)
+    );
+    let uri_json = serde_json::to_string(&uri).map_err(fail)?;
+    let full_script = format!("const __db = new Mongo({uri_json}).getDB('admin');\n{script}");
+    // mongosh --file - does not read stdin, so stage the script as a temp
+    // file (host + container) to keep credentials out of argv entirely.
+    let local_script =
+        std::env::temp_dir().join(format!("hippo-mongo-{}.js", forge_core::ids::new_id()));
+    forge_platform::fsx::atomic_write(&local_script, full_script.as_bytes()).map_err(fail)?;
+    let container_script = format!("/tmp/hippo-mongo-{}.js", forge_core::ids::new_id());
+    let cp = CommandSpec::new("docker")
+        .args([
+            "cp",
+            &local_script.to_string_lossy(),
+            &format!("{}:{container_script}", row.container_name),
+        ])
+        .timeout(60);
+    let cp_output = process::run_bounded(&cp, 16 * 1024).await.map_err(fail)?;
+    let _ = std::fs::remove_file(&local_script);
+    if !cp_output.success {
+        return Err(format!(
+            "staging mongo script failed: {}",
+            forge_core::redact::bounded_redacted(cp_output.combined().trim(), 16_384)
+        ));
+    }
+    let result = docker_exec(
+        row,
+        None,
+        &["mongosh", "--quiet", "--file", &container_script],
+    )
+    .await;
+    let _ = docker_exec(row, None, &["rm", "-f", &container_script]).await;
+    result
 }
 
 fn valid_schema(name: &str) -> Result<&str, String> {
@@ -298,25 +369,12 @@ pub async fn database_schemas(
                 )
                 .await?
             }
-            "mongo" => {
-                docker_exec(
-                    &row,
-                    None,
-                    &[
-                        "mongosh",
-                        "--quiet",
-                        "-u",
-                        &row.username,
-                        "-p",
-                        &password,
-                        "--authenticationDatabase",
-                        "admin",
-                        "--eval",
-                        "db.adminCommand({listDatabases:1}).databases.map(d=>d.name).join('\\n')",
-                    ],
-                )
-                .await?
-            }
+            "mongo" => mongo_exec(
+                &row,
+                &password,
+                "print(__db.adminCommand({listDatabases:1}).databases.map(d=>d.name).join('\\n'));",
+            )
+            .await?,
             "redis" | "valkey" => "db0".into(),
             _ => return Err("schema listing is not supported for this engine".into()),
         };
@@ -370,24 +428,8 @@ pub async fn database_schema_create(
             .await?;
         }
         "mongo" => {
-            let script = format!("db.getSiblingDB('{name}').createCollection('_init')");
-            docker_exec(
-                &row,
-                None,
-                &[
-                    "mongosh",
-                    "--quiet",
-                    "-u",
-                    &row.username,
-                    "-p",
-                    &password,
-                    "--authenticationDatabase",
-                    "admin",
-                    "--eval",
-                    &script,
-                ],
-            )
-            .await?;
+            let script = format!("__db.getSiblingDB('{name}').createCollection('_init');");
+            mongo_exec(&row, &password, &script).await?;
         }
         "redis" | "valkey" => return Err("Redis and Valkey do not have named databases".into()),
         _ => return Err("schema creation is not supported for this engine".into()),
@@ -655,21 +697,10 @@ pub async fn database_users(state: State<'_, AppState>, id: String) -> Result<Ve
             .await?
         }
         "mongo" => {
-            docker_exec(
+            mongo_exec(
                 &row,
-                None,
-                &[
-                    "mongosh",
-                    "--quiet",
-                    "-u",
-                    &row.username,
-                    "-p",
-                    &password,
-                    "--authenticationDatabase",
-                    "admin",
-                    "--eval",
-                    "db.getUsers().users.map(u=>u.user).join('\\n')",
-                ],
+                &password,
+                "__db.getSiblingDB('admin').getUsers().users.forEach(u=>print(u.user));",
             )
             .await?
         }
@@ -735,31 +766,156 @@ pub async fn database_user_create(
             .await?;
         }
         "mongo" => {
+            let db_json = serde_json::to_string(&row.database_name).map_err(fail)?;
+            let user_json = serde_json::to_string(username).map_err(fail)?;
+            let pwd_json = serde_json::to_string(&password).map_err(fail)?;
             let script = format!(
-                "db.getSiblingDB('{0}').createUser({{user:'{1}', pwd:'{2}', roles:[{{role:'readWrite', db:'{0}'}}]}})",
-                row.database_name,
-                username,
-                password.replace('\'', "\\'")
+                "__db.getSiblingDB({db_json}).createUser({{user:{user_json}, pwd:{pwd_json}, roles:[{{role:'readWrite', db:{db_json}}}]}})"
             );
+            mongo_exec(&row, &root, &script).await?;
+        }
+        _ => return Err("user creation is not supported for this engine".into()),
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn database_roles(state: State<'_, AppState>, id: String) -> Result<Vec<String>, String> {
+    let row = instance(&state, &id).await?;
+    let password =
+        read_secret(&id).ok_or_else(|| "database password is not available".to_string())?;
+    let output = match row.engine.as_str() {
+        "postgres" => {
             docker_exec(
                 &row,
-                None,
+                Some(("PGPASSWORD", password)),
                 &[
-                    "mongosh",
-                    "--quiet",
+                    "psql",
+                    "-U",
+                    &row.username,
+                    "-d",
+                    &row.database_name,
+                    "-Atc",
+                    "SELECT rolname FROM pg_roles ORDER BY rolname",
+                ],
+            )
+            .await?
+        }
+        "mysql" | "mariadb" => {
+            docker_exec(
+                &row,
+                Some(("MYSQL_PWD", password)),
+                &[
+                    "mysql",
                     "-u",
                     &row.username,
-                    "-p",
-                    &root,
-                    "--authenticationDatabase",
-                    "admin",
-                    "--eval",
-                    &script,
+                    "-N",
+                    "-e",
+                    "SELECT User FROM mysql.user WHERE is_role = 'Y' ORDER BY User",
+                ],
+            )
+            .await?
+        }
+        _ => return Err("role listing is not supported for this engine".into()),
+    };
+    let mut roles = output
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    roles.sort();
+    roles.dedup();
+    Ok(roles)
+}
+
+fn role_grant_scope(id: &str, username: &str, role: &str, grant: bool) -> String {
+    serde_json::json!({
+        "kind": "database_role_grant",
+        "instance": id,
+        "user": username,
+        "role": role,
+        "grant": grant,
+    })
+    .to_string()
+}
+
+#[tauri::command]
+pub fn database_role_grant_scope(
+    id: String,
+    username: String,
+    role: String,
+    grant: bool,
+) -> Result<String, String> {
+    let username = valid_schema(&username)?;
+    let role = valid_schema(&role)?;
+    Ok(role_grant_scope(&id, username, role, grant))
+}
+
+#[tauri::command]
+pub async fn database_role_grant(
+    state: State<'_, AppState>,
+    id: String,
+    username: String,
+    role: String,
+    grant: bool,
+    approval_id: String,
+) -> Result<(), String> {
+    let username = valid_schema(&username)?;
+    let role = valid_schema(&role)?;
+    let scope = role_grant_scope(&id, username, role, grant);
+    crate::commands::helpers::require_approval(&state.db, &approval_id, &scope).await?;
+    let row = instance(&state, &id).await?;
+    let password =
+        read_secret(&id).ok_or_else(|| "database password is not available".to_string())?;
+    match row.engine.as_str() {
+        "postgres" => {
+            let verb = if grant { "GRANT" } else { "REVOKE" };
+            let sql = format!("{verb} \"{role}\" TO \"{username}\";");
+            docker_exec(
+                &row,
+                Some(("PGPASSWORD", password)),
+                &[
+                    "psql",
+                    "-U",
+                    &row.username,
+                    "-d",
+                    &row.database_name,
+                    "-c",
+                    &sql,
                 ],
             )
             .await?;
         }
-        _ => return Err("user creation is not supported for this engine".into()),
+        "mysql" | "mariadb" => {
+            let sql = if grant {
+                format!("GRANT `{role}`@`%` TO `{username}`@`%`; FLUSH PRIVILEGES;")
+            } else {
+                format!("REVOKE `{role}`@`%` FROM `{username}`@`%`; FLUSH PRIVILEGES;")
+            };
+            docker_exec(
+                &row,
+                Some(("MYSQL_PWD", password)),
+                &["mysql", "-u", &row.username, "-e", &sql],
+            )
+            .await?;
+        }
+        _ => return Err("role grants are not supported for this engine".into()),
     }
+    state
+        .db
+        .audit_record(
+            "user",
+            "database.role_grant",
+            Some(id.as_str()),
+            Some(&crate::commands::helpers::scope_hash(&scope)),
+            &format!(
+                "{} {role} {} {username}",
+                if grant { "grant" } else { "revoke" },
+                if grant { "to" } else { "from" }
+            ),
+        )
+        .await
+        .map_err(fail)?;
     Ok(())
 }

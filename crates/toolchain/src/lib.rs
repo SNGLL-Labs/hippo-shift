@@ -8,7 +8,7 @@ pub mod install;
 pub mod spec;
 pub mod version;
 
-pub use detect::{ToolReport, detect, detect_all};
+pub use detect::{ToolReport, detect, detect_all, detect_with_override};
 pub use install::{InstallPlan, current_platform, install_plan};
 pub use spec::{ToolId, ToolSpec, registry};
 pub use version::Version;

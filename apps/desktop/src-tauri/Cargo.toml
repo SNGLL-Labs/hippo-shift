@@ -27,6 +27,7 @@ forge-local.workspace = true
 forge-updates.workspace = true
 forge-laravel.workspace = true
 forge-migration.workspace = true
+forge-dbport.workspace = true
 forge-validation.workspace = true
 forge-flutter.workspace = true
 forge-plugins.workspace = true

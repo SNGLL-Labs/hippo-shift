@@ -3,8 +3,10 @@ import {
   ArrowUpCircle,
   Brain,
   Code2,
+  Database,
   FileText,
   FlaskConical,
+  Globe,
   FolderKanban,
   GitBranch,
   GitFork,
@@ -48,6 +50,7 @@ const NAV_GROUPS = [
     key: "analysis",
     items: [
       { to: "/analysis", key: "analysis", icon: Search },
+      { to: "/endpoints", key: "endpoints", icon: Globe },
       { to: "/compatibility", key: "compatibility", icon: Smartphone },
     ],
   },
@@ -56,6 +59,7 @@ const NAV_GROUPS = [
     items: [
       { to: "/planner", key: "planner", icon: Map },
       { to: "/workspace", key: "workspace", icon: Code2 },
+      { to: "/database", key: "database", icon: Database },
       { to: "/validation", key: "validation", icon: FlaskConical },
       { to: "/history", key: "history", icon: History },
       { to: "/reports", key: "reports", icon: FileText },

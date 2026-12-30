@@ -195,6 +195,7 @@ See [docs/screenshots/README.md](docs/screenshots/README.md) for capture rules.
 
 - Caddy and local service supervision with checksummed installs, updates and rollback.
 - PostgreSQL, MySQL, MariaDB, MongoDB, Redis and Valkey containers through Docker.
+- MySQL 8.0/8.4 to PostgreSQL 18/19 portability: live catalog inspection, 1:1 findings, DDL with indexes/foreign keys, schema diff, approval-gated apply, table copy, canonical hashes, PHP tests, HTTP replay, cutover runbook and a safe code worktree. PostgreSQL 19 is preview.
 - Extra databases/users, SQL backups and restore.
 - Per-project storage locations, local Git, branches and pull requests.
 - Native Markdown, JSON, HTML and PDF reports.
